@@ -67,6 +67,7 @@ struct Knote {
     exe: Option<String>, // EVFILT_PROC: the program when last seen, for NOTE_EXEC
     pidfd: Option<std::os::fd::OwnedFd>, // EVFILT_PROC: readable once the process has exited
     revents: i16, // what poll last said of its descriptor (refresh)
+    saw_ready: bool, // EV_CLEAR READ/WRITE: the descriptor was ready at the last sample
     sock: (u32, u32), // EVFILT_SOCK: what the socket has come to, and what of it was told
     file: Option<File>, // EVFILT_VNODE
 }
@@ -170,6 +171,32 @@ pub fn alone() {
     *BLOCKED.lock().unwrap() = None;
     MINE.with(|m| m.borrow_mut().clear());
     LOOP.with(|l| l.set(0));
+    REPLACING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// dup2/dup3 destinations being replaced: no READ/WRITE/SOCK knote may be added for one until
+/// the replacement is done (after iDroid kevent.cpp, GPL-3.0, #2719).
+static REPLACING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Reserves a dup2/dup3 destination across descriptor teardown and the host call.
+pub struct FdReplacement(i32);
+impl FdReplacement {
+    /// `fd < 0` reserves nothing.
+    pub fn new(fd: i32) -> Self {
+        if fd >= 0 { REPLACING.lock().unwrap_or_else(|e| e.into_inner()).push(fd); }
+        Self(fd)
+    }
+}
+impl Drop for FdReplacement {
+    fn drop(&mut self) {
+        if self.0 < 0 { return; }
+        let mut g = REPLACING.lock().unwrap_or_else(|e| e.into_inner());
+        let at = g.iter().position(|&fd| fd == self.0);
+        if let Some(i) = at { g.remove(i); }
+    }
+}
+fn reserved(ident: u64) -> bool {
+    let Ok(fd) = i32::try_from(ident) else { return false };
+    REPLACING.lock().unwrap_or_else(|e| e.into_inner()).contains(&fd)
 }
 
 /// A message was queued, or a knote changed: waiters look again.
@@ -201,6 +228,9 @@ fn wait_on<'a>(lists: impl Iterator<Item = &'a Vec<Knote>>, managed: bool, quiet
     let now = Instant::now();
     let (mut fds, mut most) = (Vec::new(), longest(quiet));
     for k in lists.flatten().filter(|k| k.enabled && !k.inflight && !(managed && is_manager(k))) {
+        // A consumed EV_CLEAR READ/WRITE may still be ready until the guest drains it; polling
+        // it would wake at once with nothing to deliver. Look at it again on the next pass.
+        if edge(k) && k.saw_ready && k.revents == 0 { continue; }
         if let Some(p) = pollfd(k) { fds.push(p); }
         match k.ev.filter {
             TIMER => if let Some(d) = k.deadline { most = most.min(d.saturating_duration_since(now)); },
@@ -306,6 +336,17 @@ fn news(s: &mut State) {
         wake();
     }
 }
+/// Whether READ/WRITE uses XNU's persistent edge sampling: EV_CLEAR without ONESHOT or
+/// DISPATCH (after iDroid kevent.cpp, GPL-3.0, #2717).
+fn persistent_edge(flags: u16) -> bool { (flags & (EV_CLEAR | EV_ONESHOT | EV_DISPATCH)) == EV_CLEAR }
+fn edge(k: &Knote) -> bool { matches!(k.ev.filter, READ | WRITE) && persistent_edge(k.ev.flags) }
+/// Polls one persistent-edge knote again, as on an explicit EV_ENABLE or EV_ADD.
+fn resample(k: &mut Knote) {
+    let revents = pollfd(k).and_then(|mut p| (unsafe { libc::poll(&mut p, 1, 0) } > 0).then_some(p.revents)).unwrap_or(0);
+    k.revents = revents;
+    k.saw_ready = revents != 0;
+}
+
 /// Asks once for all descriptors of these queues.
 fn refresh(s: &mut State, kqs: &[i64]) {
     let (mut at, mut fds) = (Vec::new(), Vec::new());
@@ -320,7 +361,19 @@ fn refresh(s: &mut State, kqs: &[i64]) {
     let mut told = false;
     for ((kq, i), p) in at.into_iter().zip(fds) {
         let Some(k) = s.kqs.get_mut(&kq).map(|l| &mut l[i]) else { continue };
-        k.revents = p.revents;
+        let ready = p.revents != 0;
+        if edge(k) {
+            // Only a fresh edge (or an explicit rearm) may set a new event: a consumed
+            // EV_CLEAR READ/WRITE does not replay while its descriptor stays ready.
+            if ready {
+                if !k.saw_ready || k.revents != 0 { k.revents = p.revents; }
+            } else {
+                k.revents = 0;
+            }
+            k.saw_ready = ready;
+        } else {
+            k.revents = p.revents;
+        }
         if k.ev.filter == SOCK { k.sock.0 |= come_to(p.revents); }
         told |= k.ev.filter == VNODE && p.revents != 0;
     }
@@ -524,7 +577,7 @@ fn workloop(s: &mut State, kq: i64, e: &mut Ev) -> Result<i32, u64> {
         Some(i) => i,
         None => {
             s.next += 1;
-            list.push(Knote { ev: *e, id: s.next, enabled: false, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, sock: (0, 0), file: None });
+            list.push(Knote { ev: *e, id: s.next, enabled: false, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, saw_ready: false, sock: (0, 0), file: None });
             list.len() - 1
         }
     };
@@ -544,6 +597,11 @@ fn workloop(s: &mut State, kq: i64, e: &mut Ev) -> Result<i32, u64> {
 
 /// Applies one change; the error code (0 for none).
 fn change(s: &mut State, kq: i64, e: Ev) -> i32 {
+    // The old file is still open between teardown and dup2/dup3: a new READ/WRITE/SOCK
+    // registration on the destination would hold the old file (after iDroid #2719).
+    if e.flags & EV_ADD != 0 && matches!(e.filter, READ | WRITE | SOCK) && reserved(e.ident) {
+        return crate::darwin::EBADF;
+    }
     if e.filter == READ && e.flags & EV_ADD != 0 && e.ident as i64 != kq { nest(s, e.ident as i64); }
     let file = if e.filter == VNODE && e.flags & EV_ADD != 0 { watch(s, e.ident as i32, e.fflags) } else { None };
     let list = s.kqs.entry(kq).or_default();
@@ -560,16 +618,36 @@ fn change(s: &mut State, kq: i64, e: Ev) -> i32 {
     let i = match (at, e.flags & EV_ADD != 0) {
         (Some(i), _) => i,
         (None, true) => {
+            // XNU refuses a watch on a descriptor that is not open (after iDroid #2719's path).
+            if matches!(e.filter, READ | WRITE | SOCK) && unsafe { libc::fcntl(e.ident as i32, libc::F_GETFD) } < 0 {
+                return crate::darwin::EBADF;
+            }
             // Only the stored flags lose the control bits: NOTE_TRIGGER in the adding change fires below.
             let ev = if e.filter == USER { Ev { fflags: e.fflags & 0x00ff_ffff, ..e } } else { e };
             s.next += 1;
-            list.push(Knote { ev, id: s.next, enabled: true, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, sock: (0, 0), file: None });
+            list.push(Knote { ev, id: s.next, enabled: true, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, saw_ready: false, sock: (0, 0), file: None });
             list.len() - 1
         }
         (None, false) => return 2, // ENOENT
     };
     if e.filter == MACHPORT && e.flags & EV_ADD != 0 { crate::ipc::watch(e.ident as u32); }
     let k = &mut list[i];
+    if at.is_some() {
+        let adding = e.flags & EV_ADD != 0;
+        let was_edge = edge(k);
+        // XNU samples readiness again on an explicit enable or re-add, even after EV_CLEAR
+        // consumed the last edge (after iDroid kevent.cpp, GPL-3.0, #2717).
+        let recheck = e.flags & EV_ENABLE != 0 || (adding && k.enabled);
+        if recheck && e.flags & EV_DISABLE == 0 && was_edge && k.revents == 0 && (!adding || persistent_edge(e.flags)) {
+            resample(k);
+        }
+        // Switching between persistent-edge and ordinary level sampling starts the new mode
+        // from the current readiness.
+        if adding && matches!(e.filter, READ | WRITE) && persistent_edge(e.flags) != was_edge {
+            k.revents = 0;
+            k.saw_ready = false;
+        }
+    }
     if at.is_some() && e.flags & EV_ADD != 0 {
         k.ev.udata = e.udata;
         k.ev.flags = e.flags;
@@ -709,6 +787,7 @@ fn delivered(list: &mut Vec<Knote>, i: usize, now: Instant, workq: bool) -> bool
     }
     if k.ev.filter == PROC { k.exe = crate::ipc::exe_of(k.ev.ident as i32); }
     k.sock.1 |= k.sock.0 & k.ev.fflags;
+    if edge(k) { k.revents = 0; } // consumed until a fresh edge or an explicit rearm
     if f & EV_DISPATCH != 0 { k.enabled = false; }
     else if workq { k.inflight = true; }
     if k.ev.filter == TIMER { k.deadline = k.period.map(|p| now + p); }
@@ -1156,6 +1235,115 @@ mod workloop_tests {
         unsafe { libc::close(fd) };
     }
 
+    fn local_pair() -> [i32; 2] {
+        let mut pair = [0i32; 2];
+        assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, pair.as_mut_ptr()) }, 0);
+        pair
+    }
+
+    /// XNU samples an EV_CLEAR READ/WRITE knote again on an explicit ENABLE or re-add, but
+    /// never replays consumed readiness unasked (after iDroid kevent.cpp, GPL-3.0, #2717).
+    #[test]
+    fn ev_clear_read_write_rearms_only_when_asked() {
+        for filter in [READ, WRITE] {
+            let pair = local_pair();
+            assert_eq!(unsafe { libc::write(pair[1], b"abc".as_ptr() as _, 3) }, 3);
+            let mut s = State::default();
+            let (kq, mut seen) = (9, Vec::new());
+            let flags = [EV_ADD | EV_CLEAR, EV_ADD | EV_CLEAR, EV_ENABLE, EV_DISABLE, EV_ENABLE];
+            for f in flags {
+                assert_eq!(change(&mut s, kq, Ev { ident: pair[0] as u64, filter, flags: f, ..Ev::default() }), 0);
+                if f == EV_DISABLE { continue; }
+                let (mut buf, mut left) = (0, 0);
+                let got = collect(&mut s, kq, 1, &mut buf, &mut left, false);
+                seen.push(got.len() == 1 && got[0].0.filter == filter && got[0].0.data > 0);
+            }
+            assert_eq!(seen, [true; 4], "filter {filter}: initial/re-add/enable/re-enable");
+            let (mut buf, mut left) = (0, 0);
+            assert!(collect(&mut s, kq, 1, &mut buf, &mut left, false).is_empty(), "filter {filter}: extra");
+            if filter == READ {
+                let mut b = [0u8; 3];
+                assert_eq!(unsafe { libc::read(pair[0], b.as_mut_ptr() as _, 3) }, 3);
+                assert!(collect(&mut s, kq, 1, &mut buf, &mut left, false).is_empty());
+                assert_eq!(unsafe { libc::write(pair[1], b"z".as_ptr() as _, 1) }, 1);
+                assert_eq!(collect(&mut s, kq, 1, &mut buf, &mut left, false).len(), 1, "a fresh edge fires");
+            }
+            unsafe { libc::close(pair[0]); libc::close(pair[1]); }
+        }
+    }
+
+    /// A dup2/dup3 destination is reserved while its old file is torn down and replaced:
+    /// READ/WRITE/SOCK additions on that number fail with EBADF (after iDroid #2719).
+    #[test]
+    fn replacing_descriptor_rejects_new_watches() {
+        let pair = local_pair();
+        let guard = FdReplacement::new(pair[0]);
+        let mut s = State::default();
+        for filter in [READ, WRITE, SOCK] {
+            assert_eq!(change(&mut s, 9, Ev { ident: pair[0] as u64, filter, flags: EV_ADD | EV_CLEAR, ..Ev::default() }),
+                crate::darwin::EBADF, "reserved filter {filter}");
+        }
+        assert!(s.kqs.get(&9).map_or(true, |l| l.is_empty()));
+        drop(guard);
+        assert_eq!(change(&mut s, 9, Ev { ident: pair[0] as u64, filter: READ, flags: EV_ADD | EV_CLEAR, ..Ev::default() }), 0);
+        unsafe { libc::close(pair[0]); libc::close(pair[1]); }
+    }
+
+    /// A rejected change with no room for an EV_ERROR event must fail the syscall instead of
+    /// looking like a successful add, for kevent and kevent64 (after iDroid #2719).
+    #[test]
+    fn failed_change_without_output_reports_ebadf() {
+        let _serial = crate::ipc::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let pair = local_pair();
+        let unused = (799..900).find(|&fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0).unwrap();
+        for (ident, guard) in [(pair[0] as u64, Some(FdReplacement::new(pair[0]))), (unused as u64, None)] {
+            for n in [363u64, 369] {
+                let mut b = [0u64; 9];
+                write(n, b.as_mut_ptr() as u64, &Ev { ident, filter: READ, flags: EV_ADD | EV_CLEAR, ..Ev::default() });
+                let mut a = [0u64; 8];
+                a[0] = 0x1234; a[1] = b.as_ptr() as u64; a[2] = 1; // no event room: a[4] = 0
+                assert_eq!(kevent(n, a), Err(crate::darwin::EBADF), "kevent {n} ident {ident}");
+            }
+            drop(guard);
+        }
+        *state() = None;
+        unsafe { libc::close(pair[0]); libc::close(pair[1]); }
+    }
+
+    /// Delivering EV_DISPATCH WRITE on one kqueue must leave a READ or SOCK watch of the
+    /// same descriptor armed in another until its own readiness arrives (after iDroid #2775).
+    #[test]
+    fn dispatch_write_leaves_shared_descriptor_watches_armed() {
+        for sock in [false, true] {
+            let pair = local_pair();
+            let mut s = State::default();
+            let (q1, q2) = (0x1000, 0x2000);
+            let (filter, fflags) = if sock { (SOCK, READ_CLOSED) } else { (READ, 0) };
+            assert_eq!(change(&mut s, q1, Ev { ident: pair[0] as u64, filter, flags: EV_ADD | EV_DISPATCH, fflags, ..Ev::default() }), 0);
+            assert_eq!(change(&mut s, q2, Ev { ident: pair[0] as u64, filter: WRITE, flags: EV_ADD | EV_DISPATCH, ..Ev::default() }), 0);
+            let (mut buf, mut left) = (0, 0);
+            let first = collect(&mut s, q2, 1, &mut buf, &mut left, false);
+            assert_eq!(first.iter().map(|(e, _)| e.filter).collect::<Vec<_>>(), [WRITE], "sock {sock}: WRITE fires first");
+            assert!(collect(&mut s, q1, 4, &mut buf, &mut left, false).is_empty(), "sock {sock}: nothing before the peer signals");
+            if sock {
+                assert_eq!(unsafe { libc::shutdown(pair[1], libc::SHUT_WR) }, 0);
+            } else {
+                assert_eq!(unsafe { libc::write(pair[1], b"x".as_ptr() as _, 1) }, 1);
+            }
+            let got = collect(&mut s, q1, 4, &mut buf, &mut left, false);
+            assert_eq!(got.len(), 1, "sock {sock}: shared watch still armed");
+            let (e, _) = &got[0];
+            assert_eq!(e.filter, filter);
+            if sock {
+                assert_eq!(e.fflags, READ_CLOSED);
+            } else {
+                assert_eq!(e.data, 1);
+            }
+            assert!(collect(&mut s, q1, 4, &mut buf, &mut left, false).is_empty(), "sock {sock}: EV_DISPATCH disables it");
+            unsafe { libc::close(pair[0]); libc::close(pair[1]); }
+        }
+    }
+
     #[test]
     fn a_file_tells_what_came_to_it() {
         use std::os::fd::AsRawFd;
@@ -1188,7 +1376,7 @@ mod workloop_tests {
     #[test]
     fn close_drops_the_descriptors_knotes_only() {
         let mut s = State::default();
-        let k = |ident, filter| Knote { ev: Ev { ident, filter, ..Ev::default() }, id: 0, enabled: true, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, sock: (0, 0), file: None };
+        let k = |ident, filter| Knote { ev: Ev { ident, filter, ..Ev::default() }, id: 0, enabled: true, inflight: false, triggered: false, deadline: None, period: None, exe: None, pidfd: None, revents: 0, saw_ready: false, sock: (0, 0), file: None };
         s.kqs.insert(9, vec![k(5, READ), k(5, WRITE), k(6, READ), k(5, TIMER)]);
         drop_fd(&mut s, 5);
         assert_eq!(s.kqs[&9].iter().map(|k| (k.ev.ident, k.ev.filter)).collect::<Vec<_>>(), [(6, READ), (5, TIMER)]);

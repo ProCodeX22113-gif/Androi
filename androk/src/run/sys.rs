@@ -11,6 +11,9 @@ use std::ffi::CStr;
 use std::os::unix::ffi::OsStrExt;
 
 const CARRY: u64 = 1 << 29;
+/// XNU's dup3 flags (after iDroid #2719).
+const XNU_O_CLOEXEC: u32 = 0x100_0000;
+const XNU_O_CLOFORK: u32 = 0x800_0000;
 static mut FS: Option<Fs> = None;
 static mut EXE: String = String::new();
 
@@ -1186,7 +1189,24 @@ fn bsd_call(n: u64, a: [u64; 8]) -> R {
         124 => chmod(Err(fd), a[1]),
         16 | 123 | 254 | 138 | 139 => ok(0), // chown, fchown, lchown, utimes, futimes: kept as they are
         41 => host(unsafe { libc::dup(fd) } as i64),
-        90 => { if a[1] as i32 != fd { super::kevent::closed(a[1] as i32); } host(unsafe { libc::dup2(fd, a[1] as i32) } as i64) }
+        // dup2/dup3 tear down the destination's knotes under a reservation, so a racing
+        // watch cannot attach to the old file between teardown and the host call (after
+        // iDroid bsd.cpp, GPL-3.0, #2719).
+        90 => {
+            let to = a[1] as i32;
+            let replacing = to != fd && to >= 0 && unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0;
+            let _reserve = super::kevent::FdReplacement::new(if replacing { to } else { -1 });
+            if replacing { super::kevent::closed(to); }
+            host(unsafe { libc::dup2(fd, to) } as i64)
+        }
+        149 => {
+            let (to, f) = (a[1] as i32, a[2] as u32);
+            if f & !(XNU_O_CLOEXEC | XNU_O_CLOFORK) != 0 || to == fd { return Err(EINVAL); }
+            let replacing = to >= 0 && unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0;
+            let _reserve = super::kevent::FdReplacement::new(if replacing { to } else { -1 });
+            if replacing { super::kevent::closed(to); }
+            host(unsafe { libc::dup3(fd, to, if f & XNU_O_CLOEXEC != 0 { libc::O_CLOEXEC } else { 0 }) } as i64)
+        }
         42 => { let mut p = [0i32; 2]; if unsafe { libc::pipe(p.as_mut_ptr()) } < 0 { return Err(host_err()); } Ok((p[0] as u64, p[1] as u64)) }
         95 => host(unsafe { libc::fsync(fd) } as i64),
         200 => { let p = path(a[0], true)?; host(unsafe { libc::truncate(p.as_ptr(), a[1] as i64) } as i64) }
@@ -2271,6 +2291,37 @@ mod call_tests {
         use crate::fsevents::*;
         assert_eq!(kinds, [FOLDER, RENAMED, RENAMED, CREATED, WRITTEN, DELETED]);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// XNU's dup3 refuses unknown flags and the same descriptor; both dup2 and dup3 drop the
+    /// destination's watches before the host call (after iDroid bsd.cpp, GPL-3.0, #2719).
+    #[test]
+    fn dup2_and_dup3_drop_the_destinations_watches() {
+        let _serial = crate::ipc::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        crate::ipc::init(None);
+        #[repr(C)]
+        #[derive(Default)]
+        struct Kev { ident: u64, filter: i16, flags: u16, fflags: u32, data: i64, udata: u64 }
+        let kq = 0x5a5au64;
+        for n in [90u64, 149] {
+            let mut sv = [0i32; 2];
+            assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sv.as_mut_ptr()) }, 0);
+            let add = Kev { ident: sv[1] as u64, filter: -1, flags: 0x1, ..Default::default() };
+            assert_eq!(super::kevent::kevent(363, [kq, &add as *const _ as u64, 1, 0, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(super::bsd(n, [sv[0] as u64, sv[1] as u64, 0, 0, 0, 0, 0, 0]), Ok((sv[1] as u64, 0)));
+            let del = Kev { ident: sv[1] as u64, filter: -1, flags: 0x2, ..Default::default() };
+            assert_eq!(super::kevent::kevent(363, [kq, &del as *const _ as u64, 1, 0, 0, 0, 0, 0]), Err(2), "syscall {n}: stale watch");
+            unsafe { libc::close(sv[0]); libc::close(sv[1]); }
+        }
+        let mut sv = [0i32; 2];
+        assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sv.as_mut_ptr()) }, 0);
+        for (from, to, flags) in [(sv[0], sv[0], 0), (sv[0], sv[1], 0x2000_0000)] {
+            assert_eq!(super::bsd(149, [from as u64, to as u64, flags, 0, 0, 0, 0, 0]), Err(super::EINVAL));
+        }
+        assert_eq!(super::bsd(149, [sv[0] as u64, sv[1] as u64, super::XNU_O_CLOEXEC as u64, 0, 0, 0, 0, 0]), Ok((sv[1] as u64, 0)));
+        assert!(unsafe { libc::fcntl(sv[1], libc::F_GETFD) } & libc::FD_CLOEXEC != 0);
+        unsafe { libc::close(sv[0]); libc::close(sv[1]); }
+        super::kevent::closed(kq as i32);
     }
 
     #[test]
