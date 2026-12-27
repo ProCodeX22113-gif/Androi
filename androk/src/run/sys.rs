@@ -1205,7 +1205,8 @@ fn bsd_call(n: u64, a: [u64; 8]) -> R {
             let replacing = to >= 0 && unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0;
             let _reserve = super::kevent::FdReplacement::new(if replacing { to } else { -1 });
             if replacing { super::kevent::closed(to); }
-            host(unsafe { libc::dup3(fd, to, if f & XNU_O_CLOEXEC != 0 { libc::O_CLOEXEC } else { 0 }) } as i64)
+            // The libc crate omits dup3 on Android; the raw Linux syscall has the same semantics.
+            host(unsafe { libc::syscall(libc::SYS_dup3, fd, to, if f & XNU_O_CLOEXEC != 0 { libc::O_CLOEXEC } else { 0 }) } as i64)
         }
         42 => { let mut p = [0i32; 2]; if unsafe { libc::pipe(p.as_mut_ptr()) } < 0 { return Err(host_err()); } Ok((p[0] as u64, p[1] as u64)) }
         95 => host(unsafe { libc::fsync(fd) } as i64),
