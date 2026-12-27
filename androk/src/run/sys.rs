@@ -2253,6 +2253,8 @@ mod xattr_tests {
 
 #[cfg(test)]
 mod call_tests {
+    use crate::run::kevent;
+
     #[test]
     fn a_thread_that_waits_for_a_lock_stands_still() {
         let took = |option: u64, time: u64| { let t = std::time::Instant::now(); super::mach(61, [0, option, time, 0, 0, 0, 0, 0]); t.elapsed().as_micros() };
@@ -2308,10 +2310,10 @@ mod call_tests {
             let mut sv = [0i32; 2];
             assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sv.as_mut_ptr()) }, 0);
             let add = Kev { ident: sv[1] as u64, filter: -1, flags: 0x1, ..Default::default() };
-            assert_eq!(super::kevent::kevent(363, [kq, &add as *const _ as u64, 1, 0, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(kevent::kevent(363, [kq, &add as *const _ as u64, 1, 0, 0, 0, 0, 0]), Ok(0));
             assert_eq!(super::bsd(n, [sv[0] as u64, sv[1] as u64, 0, 0, 0, 0, 0, 0]), Ok((sv[1] as u64, 0)));
             let del = Kev { ident: sv[1] as u64, filter: -1, flags: 0x2, ..Default::default() };
-            assert_eq!(super::kevent::kevent(363, [kq, &del as *const _ as u64, 1, 0, 0, 0, 0, 0]), Err(2), "syscall {n}: stale watch");
+            assert_eq!(kevent::kevent(363, [kq, &del as *const _ as u64, 1, 0, 0, 0, 0, 0]), Err(2), "syscall {n}: stale watch");
             unsafe { libc::close(sv[0]); libc::close(sv[1]); }
         }
         let mut sv = [0i32; 2];
@@ -2322,7 +2324,7 @@ mod call_tests {
         assert_eq!(super::bsd(149, [sv[0] as u64, sv[1] as u64, super::XNU_O_CLOEXEC as u64, 0, 0, 0, 0, 0]), Ok((sv[1] as u64, 0)));
         assert!(unsafe { libc::fcntl(sv[1], libc::F_GETFD) } & libc::FD_CLOEXEC != 0);
         unsafe { libc::close(sv[0]); libc::close(sv[1]); }
-        super::kevent::closed(kq as i32);
+        kevent::closed(kq as i32);
     }
 
     #[test]
