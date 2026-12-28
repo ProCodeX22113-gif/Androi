@@ -1,4 +1,4 @@
-﻿From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Catalin Stochita <stochitacatalin@gmail.com>
 Date: Tue, 15 Dec 2026 18:27:16 +0200
 Subject: [PATCH] Raster order groups unordered where a small-floor host has no
@@ -128,7 +128,7 @@ index fd12a08f6ab7a888b611b47fa7f77376b5053237..aa642fcbd8d5333c3d19d84837fd103d
 +        .map(|mut description| {
 +            // A host of the small floor takes raster order groups unordered on a device
 +            // without the fragment interlock ([`floor::small`]).
-+            description.unordered_raster_order_groups = floor::small() || !capabilities.pixel_interlock;
++            description.unordered_raster_order_groups = floor::small();
 +            description
 +        })
          .map_err(Error::translation)
@@ -560,3 +560,4 @@ index a1010c3fc6cbd0b3264f9240a25d8be3f3b690d3..93d1fe3a93b62b16634e41698a59e475
  - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).
    `PrecisionNote::UndefinedFetchInHelpers`: A fragment function's color input reads a colour
    attachment in place through its tile image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`, on
+
