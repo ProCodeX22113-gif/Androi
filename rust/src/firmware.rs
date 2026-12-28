@@ -40,13 +40,13 @@ pub static ALL: [Firmware; 2] = [
     },
 ];
 
+pub const SPOILT: &str = "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/.androk-prepared-nopac";
+
 impl Firmware {
     pub fn dir(&self) -> PathBuf { crate::data_dir().join(self.folder) }
     /// An iOS that was started on a CPU without pointer authentication before 0.2 is spoilt (SPOILT in androk's cache.rs).
-    pub fn prepared(&self) -> bool {
-        let spoilt = "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/.androk-prepared-nopac";
-        self.dir().join("prepared").exists() && !self.dir().join(spoilt).exists()
-    }
+    /// So is one whose first start was ended by 0.3 or older.
+    pub fn prepared(&self) -> bool { self.dir().join("prepared").exists() && !self.dir().join(SPOILT).exists() }
     /// Where its .ipsw is, as Android's file picker gave it.
     pub fn uri(&self) -> PathBuf { crate::data_dir().join(format!("firmware{}.uri", self.suffix)) }
     fn state(&self) -> PathBuf { crate::data_dir().join(format!("firmware{}", self.suffix)) }

@@ -172,6 +172,11 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
     let root = dir.join("root");
     let img = tmp.join("os.dmg");
     decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
+    // One that no longer starts makes room for the new one first: a phone seldom has the space for both.
+    if dir.join(crate::firmware::SPOILT).exists() {
+        let _ = fs::remove_file(dir.join("prepared"));
+        fs::remove_dir_all(&root)?;
+    }
     replace(&root, |d| {
         let mut r = open_image(&img)?;
         let total = r.files;

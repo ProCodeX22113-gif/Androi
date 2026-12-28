@@ -445,6 +445,14 @@ fn prepare(dir: &Path, pac: bool, x1: bool) -> Result<(), String> {
     // For CPUs without LRCPC2, which 0.3 did not know of.
     let old = x1 && crate::rewrite::no_unscaled();
     let more = old && !marker("old").exists();
+    let limit = std::fs::File::open(dir.join(main(dir))).ok().and_then(|f| mappings(&f)).map_or(0, |(h, _)| le64(&h, 0xE8)); // sharedRegionSize
+    // 0.3 went on from a half done cache and called it done: found out once, as every start of it ends with 139.
+    if rebased && !marker("checked").exists() {
+        let mut twice = 0;
+        for p in files(dir) { twice += rebased_twice(&p, limit).map_err(|e| format!("{}: {e}", p.display()))?; }
+        if twice >= HALF { let _ = std::fs::write(dir.join(SPOILT), b""); return Err(BROKEN.into()); }
+        std::fs::write(marker("checked"), b"").map_err(|e| e.to_string())?;
+    }
     if translated && !more { return Ok(()); }
     let t = std::time::Instant::now();
     let journal = dir.join(".androk-journal");
@@ -453,7 +461,6 @@ fn prepare(dir: &Path, pac: bool, x1: bool) -> Result<(), String> {
     let copies = !rebased || more;
     let mut space = if x1 && copies { rooms(dir)? } else { vec![] };
     let fresh = !rebased && done.is_empty();
-    let limit = std::fs::File::open(dir.join(main(dir))).ok().and_then(|f| mappings(&f)).map_or(0, |(h, _)| le64(&h, 0xE8)); // sharedRegionSize
     let new = dir.join(".androk-new");
     let (mut words, mut rebases) = (0, 0);
     for p in files(dir) {
@@ -483,10 +490,47 @@ fn prepare(dir: &Path, pac: bool, x1: bool) -> Result<(), String> {
         rebases += n;
     }
     if old { std::fs::write(marker("old"), b"").map_err(|e| e.to_string())?; }
+    if !rebased { std::fs::write(marker("checked"), b"").map_err(|e| e.to_string())?; }
     std::fs::write(marker(mine), b"").map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&journal);
     log(&format!("androk: shared cache prepared: {rebases} rebases, {words} code words, {} KB between the parts, in {:?}", space.iter().map(|r| r.words.len() / 256).sum::<usize>(), t.elapsed()));
     Ok(())
+}
+
+/// How many pages of a done file begin with a pointer past the cache's end (`limit`: its size): its address was added twice. The first run takes the way to
+/// a page's next pointers away, so a second one spoils the first alone.
+fn rebased_twice(p: &Path, limit: u64) -> std::io::Result<usize> {
+    let f = std::fs::File::open(p)?;
+    let len = f.metadata()?.len();
+    let mut h = [0; 0x200];
+    if len < 0x200 { return Ok(0); }
+    f.read_exact_at(&mut h, 0)?;
+    if h[..7] != *b"dyld_v1" { return Ok(0); }
+    let (so, sc) = (le32(&h, 0x138) as u64, le32(&h, 0x13C) as usize);
+    if so == 0 || sc > 64 { return Ok(0); }
+    let mut maps = vec![0; sc * 56];
+    f.read_exact_at(&mut maps, so)?;
+    let mut twice = 0;
+    for m in maps.chunks(56) {
+        let (foff, sfoff, sfsize) = (le64(m, 16), le64(m, 24), le64(m, 32));
+        if sfsize < 24 { continue; }
+        let mut s = [0; 24];
+        f.read_exact_at(&mut s, sfoff)?;
+        let (page, count, add) = (le32(&s, 4) as u64, le32(&s, 8) as u64, le64(&s, 16));
+        if 24 + count * 2 > sfsize { continue; }
+        let mut starts = vec![0; count as usize * 2];
+        f.read_exact_at(&mut starts, sfoff + 24)?;
+        for (i, s) in starts.chunks(2).enumerate() {
+            let start = u16::from_le_bytes([s[0], s[1]]);
+            let at = foff + i as u64 * page + start as u64;
+            if start == 0xFFFF || at + 8 > len { continue; }
+            let mut v = [0; 8];
+            f.read_exact_at(&mut v, at)?;
+            let v = u64::from_le_bytes(v) & ((1 << 56) - 1); // the top byte is the pointer's own
+            twice += (add != 0 && limit != 0 && v >= add + limit) as usize;
+        }
+    }
+    Ok(twice)
 }
 
 fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit: u64) -> Result<(usize, usize), String> {
@@ -696,12 +740,25 @@ mod tests {
         let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
         put(0, b"dyld_v1  arm64e");
         for (o, v) in [(0x138, 0x240u32), (0x13C, 1), (0x3000, 5), (0x3004, 0x1000), (0x3008, HALF as u32)] { put(o, &v.to_le_bytes()); }
-        for (o, v) in [(0x250, 0x4000u64), (0x258, 0x3000), (0x260, 64), (0x3010, FIRST)] { put(o, &v.to_le_bytes()); }
+        for (o, v) in [(0xE8, 0x1_04B9_4000u64), (0x250, 0x4000), (0x258, 0x3000), (0x260, 64), (0x3010, FIRST)] { put(o, &v.to_le_bytes()); }
         for i in 0..HALF { put(0x4000 + i * 0x1000, &0x1_8000_4000u64.to_le_bytes()); }
         let mut again = b.clone();
         assert_eq!(prepare_file(&mut b, true, false, &[], 0x1_04B9_4000), Err(BROKEN.into()));
         for i in 0..HALF { again[0x4000 + i * 0x1000..][..8].copy_from_slice(&0x4000u64.to_le_bytes()); }
         assert_eq!(prepare_file(&mut again, true, false, &[], 0x1_04B9_4000), Ok((0, HALF)));
+        // 0.3's second start did not stop: it did all of them again and called the cache done.
+        let dir = std::env::temp_dir().join(format!("androk-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".androk-prepared-pac"), b"").unwrap();
+        std::fs::write(dir.join(MAIN), &again).unwrap();
+        assert_eq!(prepare(&dir, true, false), Ok(()));
+        std::fs::remove_file(dir.join(".androk-prepared-checked")).unwrap();
+        assert_eq!(prepare_file(&mut again, true, false, &[], 0), Ok((0, HALF)));
+        std::fs::write(dir.join(MAIN), &again).unwrap();
+        assert_eq!(prepare(&dir, true, false), Err(BROKEN.into()));
+        assert!(dir.join(SPOILT).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// iOS 27's part .65 has a section that starts 3 bytes past a word: 24b200f refused all of iOS 27 for it.

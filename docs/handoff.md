@@ -319,6 +319,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   next start added the slide to its pointers again. `cache.rs::prepare` now changes a copy of each file, which takes the
   file's place whole, with a journal (`.androk-journal`). A cache that 0.3 spoilt is found out (`BROKEN`) and marked, and the
   app offers to prepare iOS again.
+  - The G99's cache was past that: 0.3's second start had finished and marked it done, so db46400 still ended with 139. A done
+    cache is now looked at once (`rebased_twice`, about 2 s, `.androk-prepared-checked`): pointers past the cache's end.
+    Preparing again removes the spoilt iOS before it writes the new one, as such a phone seldom has space for both.
 - **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
   logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
   iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.
