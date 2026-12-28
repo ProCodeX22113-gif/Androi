@@ -187,7 +187,7 @@ def keep_gpu(n):
 def gpu_host(n):
     """Starts the GPU host: its process and socket, or None without one."""
     exe = os.environ.get("GPU_HOST")
-    if not exe:
+    if not exe or os.environ.get("NO_GPU"): # as on a phone whose GPU the host refuses (Moto G54's PowerVR)
         return None, ""
     sock, log = os.path.abspath(os.path.join(OUT, "gpu.sock")), os.path.join(OUT, f"gpu-host{n}.log")
     f = open(log, "ab")
