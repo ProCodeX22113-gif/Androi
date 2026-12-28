@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: Sileo opened first, launchctl with a weak import; before: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
+# Last round: Sileo in a container of iOS, as installd wants it; before: Sileo opened first, launchctl with a weak import; before: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
@@ -66,6 +66,7 @@ if [ ! -e iosroot/private/var/db/androi-sileo ]; then
 fi
 (tools/testtweak/build.sh && cp tools/testtweak/out/AndroiTest.{dylib,plist} iosroot/private/var/jb/usr/lib/TweakInject/) 2>&1 | tail -5
 rm -f iosroot/private/var/mobile/.eksafemode iosroot/private/var/jb/var/mobile/.eksafemode iosroot/private/var/jb/usr/lib/ellekit/.safemode
+mkdir -p iosroot/private/var/db/androi-inbox; touch iosroot/private/var/db/androi-inbox/.sileo # as after a set-up on the phone
 run dpkg 120 /var/jb/usr/bin/dpkg -l
 run uicache 60 /var/jb/usr/bin/dash -c 'echo hello; ls /var/jb/Applications'
 export ANDROI_TWEAKS=1

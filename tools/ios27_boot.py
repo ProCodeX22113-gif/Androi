@@ -71,9 +71,11 @@ if p.poll() is None:
     screen.shot("tilted")
     ui.step(screen, p, "unlock", 207, 892, 207, 300, quiet=10, limit=40)
     if os.environ.get("ANDROI_TWEAKS") == "1":
-        ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)
-        for name, x in (("sileo", 64), ("sileo2", 159)):  # one of them is Sileo, the other the imported app
-            ui.step(screen, p, name, x, 530, quiet=8, limit=60)
+        # The last two apps of the second page: Sileo and the imported one. The second swipe up leads to the first page.
+        for name, x, y in (("sileo", 64, 631), ("sileo2", 350, 530)):
+            ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)
+            ui.step(screen, p, name, x, y, quiet=8, limit=60)
+            ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
             ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
         ui.step(screen, p, "page1", 60, 450, 350, 450, quiet=5, limit=20)
     ui.step(screen, p, "settings", 350, 640, quiet=10, limit=60)

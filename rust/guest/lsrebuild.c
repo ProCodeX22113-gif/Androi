@@ -6,7 +6,7 @@
 // database must still know Settings. Then it stays, and installs what Import IPA (ipa.rs) puts into
 // INBOX: a folder named after the app's identifier, with the app and record.plist, what LaunchServices
 // is told of it; the answer goes into a file beside it. The file .sileo there (sileo.rs) says that /var/jb came or
-// went: Procursus's own uicache tells LaunchServices of its apps. Built by build.sh on Linux.
+// went: Procursus's own uicache tells LaunchServices of its apps, on iOS 27 shelve() does. Built by build.sh on Linux.
 typedef void *id;
 typedef void *SEL;
 typedef signed char BOOL;
@@ -18,6 +18,10 @@ extern int access(const char *, int);
 extern int close(int);
 extern int rename(const char *, const char *);
 extern int unlink(const char *);
+extern long read(int, void *, unsigned long);
+extern int symlink(const char *, const char *);
+extern long readlink(const char *, char *, unsigned long);
+extern int fchmod(int, unsigned short);
 extern unsigned sleep(unsigned);
 extern int posix_spawn(int *, const char *, void *, void *, char *const *, char *const *);
 extern int waitpid(int, int *, int);
@@ -152,12 +156,81 @@ static void daemons(void) {
     if (!access(args[0], 0)) say(run(args) ? "lsrebuild: launchd refused daemons of /var/jb\n" : "lsrebuild: launchd knows the daemons of /var/jb\n");
 }
 
+#define UICACHE "/var/jb/usr/bin/uicache"
+#define WRAPPED "#!/var/jb/usr/bin/dash\n# Androi: iOS 27 takes no app from uicache, the job in rust/guest/lsrebuild.c registers it.\n: > " INBOX "/.sileo\n"
+
+/// iOS 27: a package's scripts call uicache, and that call has to reach this job. A package may bring the real one anew.
+static void wrap(void) {
+    char start[2] = {0};
+    int fd = open(UICACHE, 0);
+    if (fd < 0) return;
+    read(fd, start, 2), close(fd);
+    if (start[0] == '#') return;
+    fd = open(UICACHE ".new", 0x600 | 1, 0755); // O_CREAT | O_TRUNC | O_WRONLY
+    if (fd < 0) return;
+    BOOL whole = write(fd, WRAPPED, sizeof WRAPPED - 1) == sizeof WRAPPED - 1;
+    fchmod(fd, 0755), close(fd);
+    if (whole) rename(UICACHE ".new", UICACHE);
+}
+
+#define SHELVED ".androi-jb" // beside an app that shelve() put into its container
+/// iOS 27 takes apps from installd only, which reports those in its containers: the packages' apps are copied there, and
+/// a rebuild registers them (as iDroid does, GPL-3.0). `apps`: what is in `folder` now.
+static void shelve(id fm, id folder, id apps) {
+    BOOL changed = 0;
+    for (unsigned long i = 0; i < count(apps); i++) {
+        id name = at(apps, i), from = join(folder, name);
+        if (!ask(name, "hasSuffix:", str(".app"))) continue;
+        id info = m1(cls("NSDictionary"), "dictionaryWithContentsOfFile:", join(from, str("Info.plist")));
+        id ident = get(info, "CFBundleIdentifier"), exe = get(info, "CFBundleExecutable");
+        if (!ident || !exe) continue;
+        id bundle = container("MCMAppContainer", ident);
+        if (!bundle || !container("MCMAppDataContainer", ident)) { say("lsrebuild: no container for an app of /var/jb\n"); continue; }
+        id to = join(bundle, name), fresh = join(bundle, str(".new.app"));
+        BOOL same = ask(ws, "applicationIsInstalled:", ident);
+        id files[] = {str("Info.plist"), exe};
+        for (int f = 0; f < 2; f++) same = same && ((BOOL (*)(id, SEL, id, id))send)(fm, sel("contentsEqualAtPath:andPath:"), join(from, files[f]), join(to, files[f]));
+        if (!same) {
+            // cp keeps the set-user-ID bit of Sileo's root helper.
+            m2(fm, "removeItemAtPath:error:", fresh, 0);
+            char *args[] = {"/var/jb/usr/bin/cp", "-a", (char *)m0(from, "fileSystemRepresentation"), (char *)m0(fresh, "fileSystemRepresentation"), 0};
+            if (run(args)) { say("lsrebuild: an app of /var/jb could not be copied\n"); m2(fm, "removeItemAtPath:error:", fresh, 0); continue; }
+            m2(fm, "removeItemAtPath:error:", to, 0);
+            if (!move(fresh, to)) continue;
+            int fd = open((const char *)m0(join(bundle, str(SHELVED)), "fileSystemRepresentation"), 0x200 | 1, 0644);
+            if (fd >= 0) close(fd);
+            changed = 1;
+        }
+        // Sileo's root helper only serves the program that this link leads to.
+        const char *link = (const char *)m0(join(str("/Applications"), name), "fileSystemRepresentation");
+        char old[8];
+        if (readlink(link, old, sizeof old) > 0) unlink(link), symlink((const char *)m0(to, "fileSystemRepresentation"), link);
+    }
+    id all = m0(ws, "allInstalledApplications");
+    for (unsigned long i = 0; i < count(all); i++) {
+        id path = m0(m0(at(all, i), "bundleURL"), "path"), home = m0(path, "stringByDeletingLastPathComponent");
+        if (!path || access((const char *)m0(join(home, str(SHELVED)), "fileSystemRepresentation"), 0)) continue;
+        if (!access((const char *)m0(join(folder, m0(path, "lastPathComponent")), "fileSystemRepresentation"), 0)) continue;
+        m2(fm, "removeItemAtPath:error:", path, 0);
+        m2(fm, "removeItemAtPath:error:", join(home, str(SHELVED)), 0);
+        changed = 1;
+    }
+    if (changed) say(rebuild() ? "lsrebuild: apps of /var/jb registered by a rebuild\n" : "lsrebuild: iOS did not register the apps of /var/jb\n");
+}
+
+/// Whether this iOS takes apps from installd only.
+static BOOL installd_only(void) {
+    id version = get(m1(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str("/System/Library/CoreServices/SystemVersion.plist")), "ProductVersion");
+    return version && ((int (*)(id, SEL))send)(version, sel("intValue")) >= 27;
+}
+
 /// The apps in /var/jb, which the bootstrap or a package put there, are made known; those that went with it are forgotten.
 static void sileo(id fm) {
     id folder = str("/var/jb/Applications"), apps = m2(fm, "contentsOfDirectoryAtPath:error:", folder, 0);
+    if (installd_only()) { wrap(); shelve(fm, folder, apps); return; }
     for (unsigned long i = 0; i < count(apps); i++) {
         if (!ask(at(apps, i), "hasSuffix:", str(".app"))) continue;
-        char *args[] = {"/var/jb/usr/bin/uicache", "-p", (char *)m0(join(folder, at(apps, i)), "fileSystemRepresentation"), 0};
+        char *args[] = {UICACHE, "-p", (char *)m0(join(folder, at(apps, i)), "fileSystemRepresentation"), 0};
         say(run(args) ? "lsrebuild: uicache failed for " : "lsrebuild: registered "), say(args[2]), say("\n");
     }
     if (!access("/var/jb", 0)) return;
