@@ -322,6 +322,10 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   - The G99's cache was past that: 0.3's second start had finished and marked it done, so db46400 still ended with 139. A done
     cache is now looked at once (`rebased_twice`, about 2 s, `.androk-prepared-checked`): pointers past the cache's end.
     Preparing again removes the spoilt iOS before it writes the new one, as such a phone seldom has space for both.
+- **Pink behind the Dynamic Island's flashlight (Helio G99, PanVK, iOS 18)**: while the big flashlight is open, all that is drawn
+  behind it is pink; CI's lavapipe draws it right, so it is PanVK's path. Core Animation then uses its extended-range formats
+  (`CA_*EDR_HEADROOM=1` does not stop that; the XR's device tree has no headroom to clamp). `gpu/patches/metal2vulkan` is iDroid's
+  whole series at 4f4802b1 since then, with three more patches for those formats. Not yet seen on a G99.
 - **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
   logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
   iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.

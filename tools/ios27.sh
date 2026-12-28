@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: a CPU of ARMv8.2 (Snapdragon 865, 6 Gen 3): iOS prepared by 0.3's way first, then without LDAPUR, STLUR and signatures (again: whole words only, both ways)
+# Last round: the GPU runtime of iDroid 4f4802b1 (wide colour per pipeline, lighter passes); before: a CPU of ARMv8.2, whole words only
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
