@@ -257,7 +257,7 @@ pub fn frame() {
     FRAME.with(|f| f.set(true));
     THREADS.lock().unwrap().entry(port()).or_insert((unsafe { libc::gettid() }, None)).1 = Some(FRAME_NICE);
     set_nice(FRAME_NICE);
-    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); }
+    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); keep_to(false); }
 }
 /// This thread hears from the GPU what is done, and the next frame waits for that: at an ordinary priority iOS 27's many programs
 /// kept it from a CPU for up to 40 ms on the Poco F7. A widget's or a daemon's stays with its program.
@@ -330,7 +330,7 @@ pub fn nice_reset(program: &str, kind: u32) {
     SHOWS.store(shows(program), Relaxed);
     NICE.with(|c| c.set(i32::MIN));
     nice(main_qos());
-    if aside(program) { slow_cores(); }
+    if aside(program) { keep_to(true); }
     crate::shm::WATCHES.store(base_of(program, kind) == 0 && !aside(program), Relaxed);
 }
 /// Work nobody waits for that keeps whole CPUs busy after a start of iOS 27: 80 % each on the Poco F7, while backboardd's
@@ -339,17 +339,26 @@ fn aside(program: &str) -> bool {
     let name = program.rsplit('/').next().unwrap_or("");
     matches!(name, "BackgroundShortcutRunner" | "iconservicesagent") || program.contains(".appex/") && name.contains("Widget")
 }
-/// This process, which has one thread yet, stays on the phone's slowest cores.
-fn slow_cores() {
+/// This thread, and those it starts, stay on the phone's slowest cores (a process that has one thread yet), or off them: where the
+/// scheduler takes no floor, the screen's threads ran on the 1.8 GHz cores of a Galaxy A36.
+fn keep_to(slow_ones: bool) {
     let speed = |cpu: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok();
-    let slow = slowest(&(0..64).map(speed).collect::<Vec<_>>());
-    if slow.is_empty() { return; }
+    let speeds: Vec<_> = (0..64).map(speed).collect();
+    let mut cores = slowest(&speeds);
+    if cores.is_empty() { return; }
+    if !slow_ones { cores = faster(&speeds, &cores); }
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
-        for c in slow { libc::CPU_SET(c, &mut set); }
-        if libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) != 0 { log(&format!("androk: not kept to the slow cores: {}", std::io::Error::last_os_error())); }
+        // Never on a core that the app keeps iOS off (Exynos 990's M5, where iOS's programs end the phone's own kernel).
+        let mut may: libc::cpu_set_t = std::mem::zeroed();
+        if libc::sched_getaffinity(0, std::mem::size_of_val(&may), &mut may) != 0 { return; }
+        cores.retain(|&c| libc::CPU_ISSET(c, &may));
+        if cores.is_empty() { return; }
+        for c in cores { libc::CPU_SET(c, &mut set); }
+        if libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) != 0 { log(&format!("androk: not kept to the {} cores: {}", if slow_ones { "slow" } else { "fast" }, std::io::Error::last_os_error())); }
     }
 }
+fn faster(speeds: &[Option<u32>], slow: &[usize]) -> Vec<usize> { (0..speeds.len()).filter(|c| speeds[*c].is_some() && !slow.contains(c)).collect() }
 /// The cores of the lowest top speed; none when that is one core or all of them.
 fn slowest(speeds: &[Option<u32>]) -> Vec<usize> {
     let Some(low) = speeds.iter().flatten().min() else { return vec![] };
@@ -711,6 +720,7 @@ mod tests {
         // Poco F7: two of 2.0 GHz, three of 3.0, two of 2.8, one of 3.2.
         let f7 = [20, 20, 30, 30, 30, 28, 28, 32].map(Some);
         assert_eq!(super::slowest(&f7), [0, 1]);
+        assert_eq!(super::faster(&f7, &[0, 1]), [2, 3, 4, 5, 6, 7]);
         assert_eq!((super::slowest(&[Some(20), Some(30), None]), super::slowest(&[Some(20); 4]), super::slowest(&[None; 4])), (vec![], vec![], vec![]));
     }
 }
