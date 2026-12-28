@@ -339,8 +339,8 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - **Open: the Lock Screen can stand still for good** (iOS 27 run 52344157473, 1 of about 5 with the host of 28 December; perhaps the G99's freeze).
   SpringBoard's main thread waits for backboardd, whose drawing thread waits in the GPU driver's `rgfxTakeSlot` (a `ulock` of 1 s, again and
   again): all its command buffers count as in flight, but the host has nothing left to do. So a committed buffer was never posted
-  (`_order`, `_presentsOwed` in `RgfxCommandObjects.mm`) or its slot is lost. The run also had `command-buffers-failed-internal 1`, as the G99's log has,
-  and no healthy run of iOS 27. Our built driver is of 24 December and lacks 22 patches to it: build it first (gpu-bundle.yml, no Mac was free).
+  (`_order`, `_presentsOwed` in `RgfxCommandObjects.mm`) or its slot is lost. The run also had `command-buffers-failed-internal 1`, as the G99's log has;
+  but so do two healthy runs of iOS 18 with little memory, so that is probably not the cause. Our built driver is of 24 December and lacks 22 patches to it: build it first (gpu-bundle.yml, no Mac was free).
   `gpu-host1.log` in ios27-logs is an old one from the cache, `gpu-host1.log.gz` is the run's.
 - **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
   once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
