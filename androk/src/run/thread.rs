@@ -342,8 +342,10 @@ fn aside(program: &str) -> bool {
     // The last two unpack Siri's downloads and build its suggestions: 90 % of a CPU each on a Galaxy A36.
     matches!(name, "BackgroundShortcutRunner" | "iconservicesagent" | "STExtractionService" | "IntelligencePlatformComputeService"
         // These learn habits, plan background work and index: 100 % of a CPU together on the Poco F7 with iOS 27.
-        | "dasd" | "duetexpertd" | "linkd" | "searchpartyd" | "triald" | "biomed") || program.contains(".appex/") && name.contains("Widget")
+        | "dasd" | "duetexpertd" | "linkd" | "searchpartyd" | "triald" | "biomed") || program.contains(".appex/") && name.contains("Widget") && !wallpaper(name)
 }
+/// An extension that draws a wallpaper: PhotosClockPoster, WeatherFace, WidgetFaceExtension.
+fn wallpaper(name: &str) -> bool { name.contains("Poster") || name.ends_with("Face") || name.ends_with("FaceExtension") }
 /// Each core's top speed.
 fn speeds() -> &'static [Option<u32>] {
     static S: std::sync::OnceLock<Vec<Option<u32>>> = std::sync::OnceLock::new();
@@ -364,7 +366,7 @@ fn keep_to(slow_ones: bool) {
     let speeds = speeds();
     let mut cores = slowest(speeds);
     if cores.is_empty() { return; }
-    if !slow_ones { cores = faster(speeds, &cores); }
+    cores = if slow_ones { slower_half(speeds, cores) } else { faster(speeds, &cores) };
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
         // Never on a core that the app keeps iOS off (Exynos 990's M5, where iOS's programs end the phone's own kernel).
@@ -384,11 +386,20 @@ fn slowest(speeds: &[Option<u32>]) -> Vec<usize> {
     let slow: Vec<usize> = (0..speeds.len()).filter(|&c| speeds[c].as_ref() == Some(low)).collect();
     if slow.len() < 2 || slow.len() == speeds.iter().flatten().count() { vec![] } else { slow }
 }
+/// Those and the next slowest, half of the phone's cores at least. On the Poco F7's two slowest alone iOS 27's widgets missed the 10
+/// seconds iOS gives them: it ended them and began again, 17 times in three minutes.
+fn slower_half(speeds: &[Option<u32>], mut slow: Vec<usize>) -> Vec<usize> {
+    let mut rest = faster(speeds, &slow);
+    rest.sort_by_key(|&c| speeds[c]);
+    let half = (slow.len() + rest.len()) / 2;
+    while slow.len() < half { slow.push(rest.remove(0)); }
+    slow
+}
 fn base_of(program: &str, kind: u32) -> i32 {
     // iOS 27 reads every app's actions again after a start: up to a whole CPU for 4 minutes on the Poco F7.
     // A wallpaper has 10 seconds to appear. Last in the line on the Poco F7, CollectionsPoster needed more, was ended and
     // began again, six times in two minutes; just behind the apps it is over at once.
-    if program.contains(".appex/") && program.rsplit('/').next().is_some_and(|n| n.contains("Poster")) { return 1; }
+    if program.contains(".appex/") && program.rsplit('/').next().is_some_and(wallpaper) { return 1; }
     if kind == 0x500 || program.ends_with("/BackgroundShortcutRunner") || program.contains(".appex/") && !program.contains("/com.apple.WebKit.") { 6 } else { 0 }
 }
 
@@ -754,6 +765,12 @@ mod tests {
         // Poco F7: two of 2.0 GHz, three of 3.0, two of 2.8, one of 3.2.
         let f7 = [20, 20, 30, 30, 30, 28, 28, 32].map(Some);
         assert_eq!(super::slowest(&f7), [0, 1]);
+        let half = super::slower_half(&f7, vec![0, 1]);
+        assert_eq!(half.len(), 4);
+        let top = |c: &[usize]| c.iter().map(|&c| f7[c]).max();
+        assert!(top(&half) <= super::faster(&f7, &half).iter().map(|&c| f7[c]).min());
+        assert_eq!(super::slower_half(&[Some(20), Some(20), Some(20), Some(20), Some(20), Some(20), Some(22), Some(22)], (0..6).collect()).len(), 6); // a Helio G99
+        assert!(super::wallpaper("WidgetFaceExtension") && super::wallpaper("WeatherFace") && !super::wallpaper("StocksWidget"));
         assert_eq!(super::faster(&f7, &[0, 1]), [2, 3, 4, 5, 6, 7]);
         assert_eq!((super::slowest(&[Some(20), Some(30), None]), super::slowest(&[Some(20); 4]), super::slowest(&[None; 4])), (vec![], vec![], vec![]));
     }

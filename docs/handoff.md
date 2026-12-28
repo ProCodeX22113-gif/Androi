@@ -386,6 +386,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - Not the GPU: 1.4 ms a buffer. 430 to 595 % CPU, half of it in Android's kernel, 40,000 context switches a second; 3 of 4 pictures late at 120 Hz.
 - 444 program starts in 206 s: widgets, poster extensions (PosterBoard makes snapshots of its gallery) and app intents. `lsrebuild` registered Sileo's app 34 s after the start with a rebuild of the app database, which makes iOS do all of it anew. That happens once after each change to `/var/jb`, not at each start.
 - Dearest calls: `kevent_id` (up to 160 us each), `mach_vm_copy` (2 to 10 ms each).
+- Second log (29 December, build e67212a): 55 pictures a second instead of 39. Two causes found in it:
+  - Each event went through three threads: `kevent.rs`'s bridge, the poller, the worker. The first two stood in line 500 times a second each in SpringBoard and in backboardd. The poller sleeps on the event word alone since then; its descriptors have a thread of their own (`Fds`).
+  - Widgets and poster extensions kept to the two slowest cores missed iOS's watchdogs (10 to 15 s: `ChronodWidgetExtensionWatchdog`, `scene-create watchdog transgression`, `Error during snapshotting`), were ended and began again, 17 times in three minutes. Background work has half of the cores now (`slower_half`), and wallpapers are not kept to them.
 - `dasd`, `duetexpertd`, `linkd`, `searchpartyd`, `triald` and `biomed` stay on the slowest cores since then. The iOS 27 test profiles the boot and the use (`perf-boot.txt`, `perf-use.txt`).
 
 ## Wallpapers (0.4)
