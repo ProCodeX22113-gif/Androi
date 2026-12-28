@@ -56,6 +56,7 @@ run tzinit 180 /usr/libexec/tzinit
 # Prepared above as 0.3 did it; from here for a CPU without pointer authentication and LRCPC2.
 export ANDROK_NOPAC=1
 run tzinit-old 900 /usr/libexec/tzinit
+python3 -c "import numpy" 2>/dev/null || python3 -m pip install -q --break-system-packages numpy
 python3 tools/newer_isa.py iosroot/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld | tee logs27/isa.txt
 # iOS on the GPU's path (lavapipe), with pictures of the screen.
 GPU_HOST=tools/gpu-linux/out/gpu-host timeout 1700 python3 tools/ios27_boot.py androk/target/release/androk iosroot logs27 600 | tee logs27/watch.txt

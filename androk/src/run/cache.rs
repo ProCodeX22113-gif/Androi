@@ -342,8 +342,12 @@ fn x1_part(b: &mut [u8], libraries: &[u64], rooms: &mut [Room], pac: bool, old: 
         if prot & 4 == 0 || size == 0 { continue; }
         let part = b.get_mut(off..off + size as usize).ok_or(format!("out of range at {off:#x}"))?;
         for (at, len) in code_of(part, addr, libraries, addr == FIRST)? {
-            let from = at.checked_sub(addr).filter(|o| o + len <= size && o % 4 == 0).ok_or(format!("code at {at:#x} is not in its part"))? as usize;
-            let words = unsafe { std::slice::from_raw_parts_mut(part[from..].as_mut_ptr() as *mut u32, len as usize / 4) };
+            // iOS 27 has a section "of instructions" that starts at an odd address: only whole words can be any.
+            let (start, end) = (at.next_multiple_of(4), (at + len) & !3);
+            let from = at.checked_sub(addr).filter(|o| o + len <= size).map(|_| start - addr).ok_or(format!("code at {at:#x} is not in its part"))? as usize;
+            if start >= end { continue; }
+            let at = start;
+            let words = unsafe { std::slice::from_raw_parts_mut(part[from..].as_mut_ptr() as *mut u32, (end - start) as usize / 4) };
             if fresh {
                 strays += words.iter().enumerate().filter(|(_, w)| *w >> 26 == 5).filter(|(i, w)| {
                     let to = (at + *i as u64 * 4).wrapping_add((((**w << 6) as i32 >> 4) as i64) as u64);
@@ -701,6 +705,22 @@ mod tests {
         assert_eq!(prepare_file(&mut b, true, false, &[], 0x1_04B9_4000), Err(BROKEN.into()));
         for i in 0..HALF { again[0x4000 + i * 0x1000..][..8].copy_from_slice(&0x4000u64.to_le_bytes()); }
         assert_eq!(prepare_file(&mut again, true, false, &[], 0x1_04B9_4000), Ok((0, HALF)));
+    }
+
+    /// iOS 27's part .65 has a section that starts 3 bytes past a word: 24b200f refused all of iOS 27 for it.
+    #[test]
+    fn a_section_may_start_at_an_odd_address() {
+        let (at, smin) = (0x1_8004_0000u64, 0x91C4_F000u32);
+        let mut b = vec![0u8; 2 * vm::PAGE as usize];
+        let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
+        put(0, b"dyld_v1arm64ex1");
+        for (o, v) in [(0x10, 0x200u32), (0x14, 1), (0x21C, 5), (0x1000, 0xFEED_FACF), (0x1010, 1), (0x1020, 0x19), (0x1024, 72 + 2 * 80), (0x1020 + 64, 2),
+            (0x1020 + 72 + 64, 0x8000_0400), (0x1020 + 152 + 64, 0x8000_0400), (0x2030, smin), (0x2034, smin), (0x2038, smin)] { put(o, &v.to_le_bytes()); }
+        for (o, v) in [(0x200, at), (0x208, 2 * vm::PAGE), (0x1020 + 72 + 32, at + 0x2033), (0x1020 + 72 + 40, 7), (0x1020 + 152 + 32, at + 0x2041), (0x1020 + 152 + 40, 2)] { put(o, &v.to_le_bytes()); }
+        let mut space = [Room { at: at + 2 * vm::PAGE, size: vm::PAGE, words: vec![] }];
+        assert_eq!(x1_part(&mut b, &[at + 0x1000], &mut space, true, false, true), Ok(1));
+        assert_eq!((le32(&b, 0x2030), le32(&b, 0x2038)), (smin, smin));
+        assert_ne!(le32(&b, 0x2034), smin);
     }
 
     /// Without pointer authentication `retab` becomes `ret` in a library's code, and a constant beside it stays, though it reads as LDRAA.

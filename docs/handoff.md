@@ -322,8 +322,8 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
   logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
   iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.
-- **Exit code 134 on Android 12 and older (#12, Poco F2 Pro)**: no iOS ever started there. These give an app no `TMPDIR`, so
-  androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
+- Builds 55d8ae7 and 24b200f cannot start iOS 27 ("code at 0x2a630b033 is not in its part"): its cache has a section of
+  instructions at an odd address, which the new `x1_part` refused. Fixed after them; nothing is spoilt by it.
 - **Exit code 134 on Android 12 and older (#12, Poco F2 Pro)**: no iOS ever started there. These give an app no `TMPDIR`, so
   androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
 - **Android's gestures** (#9): iOS's window excludes its edges from the back gesture. Android does not let an app have the
