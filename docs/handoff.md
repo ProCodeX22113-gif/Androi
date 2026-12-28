@@ -333,6 +333,10 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
   4f4802b1 since then (before, the host was of 25 December and ten patches were missing). The Shared pool stays off (`--no-pool`):
   androk maps no pool blocks yet. Not measured on a phone.
+- **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
+  once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
+- **Issue 14 (Poco X3 Pro, iOS 27.3 in 0.3, exit 139 at 0x1800c02d8)**: as the G99's spoilt cache above, or the ARMv8.4 instructions; 0.4 has fixes
+  for both, their logs could not be read from here. To be tried with 0.4.
 - **G99: backboardd's threads waited 157 to 322 ms of each second for a CPU, the GPU was 44 % busy**: its power service has no hint
   sessions and its kernel refuses the scheduler floor, so `keep_to` keeps the screen's threads on the fast cores, and it has two. Linux
   passes that on to each thread they start, so an app's workers were on those two as well. New threads get all cores back (`unpin`),
