@@ -16,6 +16,7 @@ import array
 import collections
 import glob
 import gzip
+import json
 import math
 import os
 import re
@@ -192,8 +193,15 @@ def gpu_host(n):
     f = open(log, "ab")
     began = f.tell()
     icd = glob.glob("/usr/share/vulkan/icd.d/lvp_icd*.json")
+    vk = dict(VK_DRIVER_FILES=icd[0] if icd else "")
+    # GPU_HIDE: extensions lavapipe is to be without, so that the host takes the way it takes on PanVK.
+    if icd and os.environ.get("GPU_HIDE"):
+        shim, lib = os.path.abspath(os.path.join(OUT, "shim.json")), json.load(open(icd[0]))["ICD"]["library_path"]
+        so = os.path.join(os.path.dirname(os.path.abspath(exe)), "libno_feedback_loop_icd.so")
+        json.dump({"file_format_version": "1.0.1", "ICD": {"library_path": so, "api_version": "1.3.0"}}, open(shim, "w"))
+        vk = dict(VK_DRIVER_FILES=shim, M2V_SHIM_DRIVER=lib, M2V_SHIM_HIDE=os.environ["GPU_HIDE"], M2V_SMALL_FLOOR="1")
     # A phone's GPU works beside its CPU: here iOS's threads must not take the software GPU's turn.
-    p = subprocess.Popen(["nice", "-n", "-6", exe, "-v", sock], env=dict(os.environ, VK_DRIVER_FILES=icd[0] if icd else ""), stdout=f, stderr=f)
+    p = subprocess.Popen(["nice", "-n", "-6", exe, "-v", sock], env=dict(os.environ, **vk), stdout=f, stderr=f)
     for _ in range(300):
         if b"listening on " in open(log, "rb").read()[began:]:
             return p, sock
