@@ -310,6 +310,13 @@ pub fn run(event_loop: EventLoop<()>) {
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     if let Some(p) = app.internal_data_path() { let _ = DATA_DIR.set(p); }
+    // Android 12 and older give an app no TMPDIR, and Rust's own answer there is a folder no app may write to: androk's self-test
+    // ended with 134 before iOS began (#12). None of our threads runs yet.
+    if std::env::var_os("TMPDIR").is_none() {
+        let tmp = data_dir().join("tmp");
+        let _ = std::fs::create_dir_all(&tmp);
+        unsafe { std::env::set_var("TMPDIR", tmp); }
+    }
     logs::init();
     android::init(&app);
     log::info!("Android SDK {}", android::sdk());

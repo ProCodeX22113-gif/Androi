@@ -322,6 +322,10 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
   logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
   iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.
+- **Exit code 134 on Android 12 and older (#12, Poco F2 Pro)**: no iOS ever started there. These give an app no `TMPDIR`, so
+  androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
+- **Exit code 134 on Android 12 and older (#12, Poco F2 Pro)**: no iOS ever started there. These give an app no `TMPDIR`, so
+  androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
 - **Android's gestures** (#9): iOS's window excludes its edges from the back gesture. Android does not let an app have the
   home gesture at the bottom.
 - Not tested on any of these phones yet. Still open: Moto G54's missing wallpaper and icons (PowerVR).

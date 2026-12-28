@@ -108,7 +108,7 @@ fn main() {
             "--selftest" => {
                 let dir = std::env::temp_dir().join(format!("androk-selftest-{}", std::process::id()));
                 let _ = std::fs::create_dir_all(dir.join("bin"));
-                std::fs::write(dir.join("bin/hello"), hello(b"androk: hello from iOS code\n")).expect("selftest file");
+                std::fs::write(dir.join("bin/hello"), hello(b"androk: hello from iOS code\n")).unwrap_or_else(|e| panic!("selftest file in {}: {e}", dir.display()));
                 root = Some(dir.to_string_lossy().into_owned());
                 rest = vec!["/bin/hello".to_string()];
                 break;
