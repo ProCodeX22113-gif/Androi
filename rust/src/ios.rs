@@ -717,7 +717,7 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
         line(&format!("GPU host with {what}"));
         let from = std::fs::metadata(crate::data_dir().join("gpu-host.log")).map_or(0, |m| m.len()) as usize;
         let mut cmd = std::process::Command::new(&exe);
-        cmd.args(["-v", "--mode", screen().split('@').next().unwrap()]);
+        cmd.args(["-v", "--no-pool", "--mode", screen().split('@').next().unwrap()]);
         let panvk_lib = lib.as_ref().is_some_and(|(_, l)| l == "libvulkan_panfrost.so");
         if let Some((dir, lib)) = &lib { cmd.arg("--driver").arg(dir).env("IDROID_VULKAN_DRIVER_NAME", lib); }
         if panvk_lib {

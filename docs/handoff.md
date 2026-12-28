@@ -328,6 +328,11 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   whole series at 4f4802b1 since then, with three more patches for those formats. On a
   G99 it was then red instead. The pictures with more colours than sRGB are SwiftUI's own (RenderBox, `ColorMode::pixel_format`,
   formats 550 to 555), which must be blended in the shader; `cache.rs` CODE now makes it take the older iPhones' formats.
+- **GPU calls cost weak phones 14 to 16 % of a CPU (G99, Snapdragon 695: `io_connect_method` in the health lines)**: each was a
+  `sendmsg` and a `recvmsg`. `androk/src/gpu_ring.rs` now uses the host's shared ring (iDroid's `gpu_shm_rpc.h`, version 1), and the
+  doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
+  4f4802b1 since then (before, the host was of 25 December and ten patches were missing). The Shared pool stays off (`--no-pool`):
+  androk maps no pool blocks yet. Not measured on a phone.
 - **iOS's picture froze after a few screen locks (all phones with the display link)**: a layer that goes with its window never gives
   its last picture back, so the GPU host was one of its eight buffers short after each lock ("held" in `gpu-host.log`).
   `display.rs` gives back what is on the layer itself (`ON_LAYER`).

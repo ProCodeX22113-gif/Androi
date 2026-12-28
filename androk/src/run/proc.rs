@@ -148,7 +148,7 @@ pub fn fork() -> Result<(u64, u64), i32> {
     let task = crate::ipc::spawn_task(&[]).ok_or(35)?; // EAGAIN
     crate::ipc::set_task(task, 0, &crate::ipc::my_exe());
     // No other thread is in the middle of a table now: in the child it would never come out.
-    let all = || Some((super::vm::still()?, super::signal::still()?, super::kevent::still()?, super::thread::still()?, super::sys::still()?, crate::ipc::still()?, crate::net::still()?));
+    let all = || Some((super::vm::still()?, super::signal::still()?, super::kevent::still()?, super::thread::still()?, super::sys::still()?, crate::ipc::still()?, crate::net::still()?, crate::gpu::still()?));
     let still = loop {
         if let Some(all) = all() { break all; }
         std::thread::sleep(std::time::Duration::from_micros(200));
