@@ -938,7 +938,6 @@ impl Ui {
             },
             Action::Sileo => {
                 if !crate::ios::prepared() && cfg!(target_os = "android") { self.toast("Prepare iOS first, under Firmware"); return; }
-                if firmware::current().build != "22H124" { self.toast("Sileo works in iOS 18 only"); return; }
                 if crate::sileo::step().is_none() { self.ask(if crate::sileo::on() { Confirm::RemoveSileo } else { Confirm::InstallSileo }); }
             }
             // Android tells the name only to apps that may know where the phone is.

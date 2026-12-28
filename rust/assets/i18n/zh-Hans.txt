@@ -257,7 +257,6 @@ Androi 运行 iPhone 18 Pro 的 iOS 27.3 系统。约 14.1 GB，请使用 Wi-Fi�
 请先停止 iOS
 每个 iOS 都有自己的应用和设置。
 将应用安装到哪个 iOS？
-Sileo 仅适用于 iOS 18
 首次启动需要几分钟。请保持 Androi 打开。
 墙纸
 来自 cowabun.ga，由其用户制作。需要联网。

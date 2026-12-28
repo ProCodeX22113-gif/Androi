@@ -333,6 +333,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
   4f4802b1 since then (before, the host was of 25 December and ten patches were missing). The Shared pool stays off (`--no-pool`):
   androk maps no pool blocks yet. Not measured on a phone.
+- **Sileo on iOS 27.3**: opens in CI (run 52338393465, no crash). Apps of packages go into installd's containers (`shelve()` in
+  `rust/guest/lsrebuild.c`). launchd refused the packages' daemons with 147 until launchctl had `com.apple.private.xpc.launchd.system-job-bootstrap`,
+  which androk adds (`codesign.rs`, `LOADS_JOBS`). Not tried on a phone yet.
 - **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
   once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
 - **Issue 14 (Poco X3 Pro, iOS 27.3 in 0.3, exit 139 at 0x1800c02d8)**: as the G99's spoilt cache above, or the ARMv8.4 instructions; 0.4 has fixes

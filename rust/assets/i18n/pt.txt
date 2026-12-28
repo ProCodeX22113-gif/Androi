@@ -257,7 +257,6 @@ O Androi roda o sistema iOS 27.3 do iPhone 18 Pro. São cerca de 14.1 GB, então
 Pare o iOS primeiro
 Cada iOS mantém seus próprios apps e ajustes.
 Qual iOS recebe o app?
-O Sileo só funciona no iOS 18
 A primeira inicialização leva alguns minutos. Mantenha o Androi aberto.
 Papéis de parede
 De cowabun.ga, feitos pelos usuários. Precisa de internet.

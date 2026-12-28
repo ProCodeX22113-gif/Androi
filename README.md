@@ -50,7 +50,7 @@ Store, no iCloud and no calls.
 | Firmware file | 14.1 GB | 8.68 GB |
 | Look | Liquid Glass, Dynamic Island | the classic look; a Dynamic Island if you switch it on |
 | On the Poco F7 | smooth at 2× without Liquid Glass | about 120 fps |
-| Sileo and tweaks | no | yes |
+| Sileo and tweaks | yes | yes |
 | Good for | fast phones | every phone that fits, and slower ones |
 
 You can have both: the one you do not have yet waits in a card under the other. Each keeps its own apps, data and settings, and **Change** on the start page picks
@@ -76,7 +76,7 @@ Tested on a Poco F7 (Snapdragon 8s Gen 4). Other phones can differ.
 | ✅ | **Video recording and microphone** | iOS 18. On iOS 27 they have problems, planned for 0.5 |
 | ✅ | **Your photo as wallpaper** | Lock Screen and Home Screen |
 | ✅ | **Import IPA** | Apps that are not encrypted, such as open source ones |
-| ✅ | **Sileo and tweaks** | iOS 18, with the rootless bootstrap and ElleKit |
+| ✅ | **Sileo and tweaks** | With the rootless bootstrap and ElleKit |
 | ✅ | **Files** | With new folders |
 | ✅ | **Languages** | Androi in 15, iOS in 39. Both follow the phone's, or your choice in Settings |
 | 🟡 | **Videos in imported apps** | Most play. The YouTube app loads forever, its website in Safari plays |

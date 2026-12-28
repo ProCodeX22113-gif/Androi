@@ -257,7 +257,6 @@ Androi runs the iOS 27.3 system of the iPhone 18 Pro. It is about 14.1 GB, so us
 Stop iOS first
 Each iOS keeps its own apps and settings.
 Which iOS gets the app?
-Sileo works in iOS 18 only
 The first start takes a few minutes. Keep Androi open.
 Wallpapers
 From cowabun.ga, made by its users. Needs internet.

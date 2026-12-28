@@ -91,16 +91,29 @@ fn named(mut s: Sig, id: &str) -> Sig {
     let rest = old.split_once("<dict>").and_then(|x| x.1.rsplit_once("</dict>")).map_or("", |x| x.0);
     let full = format!("{TEAM}.{id}");
     let team = if rest.contains("<key>com.apple.developer.team-identifier</key>") { String::new() } else { format!("<key>com.apple.developer.team-identifier</key><string>{TEAM}</string>") };
-    let dict = format!("<dict><key>application-identifier</key><string>{full}</string>{team}<key>keychain-access-groups</key><array><string>{full}</string></array>{rest}</dict>");
-    // Entitlements that are not understood stay as they are.
-    let Some((v, _)) = der_of(&dict, 0) else { return s };
-    let blob = |magic: u32, body: &[u8]| [&magic.to_be_bytes()[..], &(body.len() as u32 + 8).to_be_bytes(), body].concat();
+    let own = format!("<key>application-identifier</key><string>{full}</string>{team}<key>keychain-access-groups</key><array><string>{full}</string></array>");
+    if !add(&mut s, &own) { return s; }
     if s.ident.is_empty() { s.ident = id.into(); }
     s.team = TEAM.into();
-    s.ents = blob(0xfade_7171, format!("{HEAD}{dict}</plist>\n").as_bytes());
-    s.der = blob(0xfade_7172, &der(0x70, &[vec![2, 1, 1], v].concat()));
     s
 }
+
+/// Puts `keys` (XML of a dictionary's inside) before the entitlements that `s` has.
+fn add(s: &mut Sig, keys: &str) -> bool {
+    let old = String::from_utf8_lossy(s.ents.get(8..).unwrap_or_default()).into_owned();
+    let rest = old.split_once("<dict>").and_then(|x| x.1.rsplit_once("</dict>")).map_or("", |x| x.0);
+    let dict = format!("<dict>{keys}{rest}</dict>");
+    // Entitlements that are not understood stay as they are.
+    let Some((v, _)) = der_of(&dict, 0) else { return false };
+    let blob = |magic: u32, body: &[u8]| [&magic.to_be_bytes()[..], &(body.len() as u32 + 8).to_be_bytes(), body].concat();
+    s.ents = blob(0xfade_7171, format!("{HEAD}{dict}</plist>\n").as_bytes());
+    s.der = blob(0xfade_7172, &der(0x70, &[vec![2, 1, 1], v].concat()));
+    true
+}
+
+/// iOS 27's launchd loads a job that is not Apple's only for a program with this entitlement, which the packages' launchctl
+/// was not signed with.
+const LOADS_JOBS: &str = "<key>com.apple.private.xpc.launchd.system-job-bootstrap</key><true/>";
 
 fn der(tag: u8, body: &[u8]) -> Vec<u8> {
     let n = body.len();
@@ -171,7 +184,8 @@ pub fn of(p: &std::path::Path) -> Arc<Sig> {
 
 /// The same, read again.
 pub fn read(p: &std::path::Path) -> Sig {
-    let s = std::fs::File::open(p).and_then(|f| Mapped::new(&f, false)).ok().and_then(|f| parse(&f)).unwrap_or_default();
+    let mut s = std::fs::File::open(p).and_then(|f| Mapped::new(&f, false)).ok().and_then(|f| parse(&f)).unwrap_or_default();
+    if p.ends_with("var/jb/usr/bin/launchctl") { add(&mut s, LOADS_JOBS); }
     if has_identity(&s) { return s; }
     let id = std::fs::read_to_string(p.with_file_name(UNSIGNED)).ok().or_else(|| imported(p, &s));
     match id { Some(id) => named(s, &id), None => s }
@@ -230,6 +244,15 @@ mod tests {
         assert!(has(b"\x0c\x0eget-task-allow\x01\x01\xff").is_some() && has(b"\x0c\x09group.a&b").is_some() && has(b"\x0c\x01n\x02\x02\x01\x2c").is_some());
         assert!(has(b"application-identifier") < has(b"com.apple.security.application-groups")); // sorted
         assert_eq!(u32::from_be_bytes(s.der[4..8].try_into().unwrap()) as usize, s.der.len());
+    }
+
+    #[test]
+    fn launchctl_may_load_jobs() {
+        let mut s = super::Sig { ents: [&[0u8; 8][..], b"<plist><dict><key>platform-application</key><true/></dict></plist>"].concat(), ..Default::default() };
+        assert!(super::add(&mut s, super::LOADS_JOBS));
+        for k in ["platform-application", "com.apple.private.xpc.launchd.system-job-bootstrap"] {
+            assert!(s.entitlement(k).is_some() && s.der.windows(k.len()).any(|w| w == k.as_bytes()));
+        }
     }
 
     #[test]

@@ -56,7 +56,7 @@ every build imports and opens in CI. No signing is needed.
 
 **Settings › Sileo and bootstrap** installs Procursus's rootless tools, Sileo, ElleKit, which loads
 tweaks, and PreferenceLoader, which gives them their pages in iOS's Settings. **Enable tweak injection** loads the tweaks into iOS at its next start. They must be
-rootless tweaks for iOS 18. A tweak that ends the Home Screen again and again puts ElleKit into its
+rootless tweaks for the iOS version you use. A tweak that ends the Home Screen again and again puts ElleKit into its
 safe mode; switching the injection off starts iOS without any.
 
 ### Does iOS's passcode work?
