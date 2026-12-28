@@ -259,3 +259,17 @@ Mỗi iOS giữ ứng dụng và cài đặt riêng.
 Cài ứng dụng vào iOS nào?
 Sileo chỉ chạy trên iOS 18
 Lần khởi động đầu tiên mất vài phút. Hãy để Androi mở.
+Hình nền
+Từ cowabun.ga, do người dùng tạo. Cần có internet.
+Tìm kiếm
+Không tải được danh sách. Hãy kiểm tra internet.
+Đang tải…
+Không tìm thấy
+Áp dụng
+Đã áp dụng
+Tải xuống thất bại. Hãy kiểm tra internet.
+iOS sẽ hiển thị vào lần khởi động tới
+Hình nền đã có trên Màn hình khóa iOS
+iOS không nhận hình nền này
+Hình nền này bị hỏng
+Hình nền này quá lớn

@@ -259,3 +259,17 @@ Chaque iOS garde ses propres apps et réglages.
 Quel iOS reçoit l’app ?
 Sileo ne fonctionne que sous iOS 18
 Le premier démarrage prend quelques minutes. Garde Androi ouvert.
+Fonds d’écran
+De cowabun.ga, créés par ses utilisateurs. Internet requis.
+Rechercher
+Impossible de charger la liste. Vérifiez votre connexion.
+Chargement…
+Aucun résultat
+Appliquer
+Appliqué
+Échec du téléchargement. Vérifiez votre connexion.
+iOS l’affichera à son prochain démarrage
+Le fond d’écran est sur l’écran verrouillé d’iOS
+iOS n’a pas accepté le fond d’écran
+Ce fond d’écran est endommagé
+Ce fond d’écran est trop volumineux

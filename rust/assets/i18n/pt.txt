@@ -259,3 +259,17 @@ Cada iOS mantém seus próprios apps e ajustes.
 Qual iOS recebe o app?
 O Sileo só funciona no iOS 18
 A primeira inicialização leva alguns minutos. Mantenha o Androi aberto.
+Papéis de parede
+De cowabun.ga, feitos pelos usuários. Precisa de internet.
+Buscar
+Não foi possível carregar a lista. Verifique sua internet.
+Carregando…
+Nada encontrado
+Aplicar
+Aplicado
+O download falhou. Verifique sua internet.
+O iOS vai mostrá-lo no próximo início
+O papel de parede está na Tela Bloqueada do iOS
+O iOS não aceitou o papel de parede
+Este papel de parede está danificado
+Este papel de parede é grande demais

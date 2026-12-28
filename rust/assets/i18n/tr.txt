@@ -259,3 +259,17 @@ Her iOS kendi uygulamalarını ve ayarlarını tutar.
 Uygulama hangi iOS’a gitsin?
 Sileo yalnızca iOS 18’de çalışır
 İlk başlatma birkaç dakika sürer. Androi'yi açık tut.
+Duvar kâğıtları
+cowabun.ga’dan, kullanıcıları yaptı. İnternet gerekir.
+Ara
+Liste yüklenemedi. İnternetinizi kontrol edin.
+Yükleniyor…
+Sonuç yok
+Uygula
+Uygulandı
+İndirme başarısız. İnternetinizi kontrol edin.
+iOS bir sonraki başlatmada gösterecek
+Duvar kâğıdı iOS Kilit Ekranı’nda
+iOS duvar kâğıdını kabul etmedi
+Bu duvar kâğıdı hasarlı
+Bu duvar kâğıdı çok büyük

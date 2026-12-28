@@ -348,3 +348,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   the Pixel 9a's Mali-G715 and the Pixel 10 and 11 Pro's PowerVR with the phone's own driver, and Androi has its patches for them
   up to Dec 24. All libraries in the APK are aligned for 16 KB pages.
 - Still open: Moto G54's missing wallpaper and icons (PowerVR BXM, drawn by the CPU).
+
+## Wallpapers (0.4, iOS 18 only)
+
+- Settings > Wallpapers (`gallery.rs`, `Ui::wallpapers`): list and previews from github.com/SerStars/nugget-wallpapers (the site cowabun.ga), kept in `data_dir/wallpapers`. Only the first frame of a preview GIF is downloaded.
+- Apply (`tendies.rs`): the files go to PosterBoard's `configurations`, and `SELECTED` moves to them in its SQLite database through Android's own SQLite (`MainActivity.sqlite`). Only while iOS is stopped; otherwise at the next start (`gallery::settle`).
+- Test without a phone: a `ui-wallpaper` job with two boots (`ui_test.py`, `wallpaper()`).

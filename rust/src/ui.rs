@@ -55,6 +55,11 @@ impl<'a> Draw<'a> {
         let q = Quad { rect: self.px(x, y, w, h), color: c, params: [r * self.s, 0.0, 0.0, 0.0], ..Default::default() };
         self.push(l, q);
     }
+    /// The picture in this place (gfx::PLACES).
+    pub fn picture(&mut self, l: Layer, x: f32, y: f32, w: f32, h: f32, r: f32, place: usize) {
+        let q = Quad { rect: self.px(x, y, w, h), uv: crate::gfx::pic_uv(place), color: rgba(INK, 1.0), params: [r * self.s, 4.0, 0.0, 0.0], ..Default::default() };
+        self.push(l, q);
+    }
     pub fn ring(&mut self, l: Layer, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [f32; 4]) {
         let q = Quad { rect: self.px(x, y, w, h), color: c, params: [r * self.s, 0.0, 0.0, width * self.s], ..Default::default() };
         self.push(l, q);
@@ -271,7 +276,7 @@ impl Scroll {
 // ---------- App state ----------
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Action { Language, SetLanguage(Option<usize>), Next, Back, Recheck, LiftLimit, AboutPhone, DevOptions, ShareAdb, Download, Get(usize), PauseDownload, CancelDownload, Import, Finish, Tab(usize), Toggle(usize), Serial, ShareLogs, CheckUpdate, RedoSetup, Source, ImportIpa, Sileo, WifiName, DeleteFirmware, Yes, CloseDialog, ExpandBar, Start, Prepare, CloseBoot, Hide, Resume, Root, RootCheck, RootBest, RootCpu(usize), RootGpu(usize), RootLimit, RootApps, ImportDriver, RemoveDriver, RemovePasscode, ClosePanel, Renderer(bool), Refresh(u32), Smooth(u32), Pick(Pick), Choose(Pick, usize), DriverMode, None }
+pub enum Action { Language, SetLanguage(Option<usize>), Next, Back, Recheck, LiftLimit, AboutPhone, DevOptions, ShareAdb, Download, Get(usize), PauseDownload, CancelDownload, Import, Finish, Tab(usize), Toggle(usize), Serial, ShareLogs, CheckUpdate, RedoSetup, Source, ImportIpa, Wallpapers, Search, SearchAll, Wallpaper(u32), Sileo, WifiName, DeleteFirmware, Yes, CloseDialog, ExpandBar, Start, Prepare, CloseBoot, Hide, Resume, Root, RootCheck, RootBest, RootCpu(usize), RootGpu(usize), RootLimit, RootApps, ImportDriver, RemoveDriver, RemovePasscode, ClosePanel, Renderer(bool), Refresh(u32), Smooth(u32), Pick(Pick), Choose(Pick, usize), DriverMode, None }
 
 /// Actions that need a yes before they run, because they delete or replace something.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -309,14 +314,14 @@ impl Pick {
 
 /// How the page change animates: root tabs cross-fade, setup steps push and pop.
 #[derive(Clone, Copy, PartialEq)]
-enum Nav { Fade, Push, Pop }
+enum Nav { Fade, Push, Pop, Grow, Shrink }
 
 struct Hit { x: f32, y: f32, w: f32, h: f32, a: Action }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 /// Boot: the black screen of a start, with the logo animation, until iOS is there.
 /// Panel: the launcher shortcut's own Settings page, over a running iOS.
-pub enum Screen { Setup(u8), Main, Boot, Panel, Root, Language }
+pub enum Screen { Setup(u8), Main, Boot, Panel, Root, Language, Wallpapers }
 
 struct Touch { id: u64, x0: f32, y0: f32, y: f32, t: f32, drag: bool, hit: Option<usize> }
 
@@ -358,7 +363,12 @@ pub struct Ui {
     knob_lift: [Spring; TOGGLES.len()],
     knob_hold: [f32; TOGGLES.len()],
     prog: f32,
-    pub scroll: [Scroll; 7],
+    pub scroll: [Scroll; 8],
+    /// The row that the wallpapers grew out of; the words looked for; whose picture is in which place, and since which frame it is not drawn.
+    grown: [f32; 4],
+    words: String,
+    places: Vec<(u32, u32)>,
+    frame: u32,
     hits: Vec<Hit>,
     touch: Option<Touch>,
     pub device: device::Info,
@@ -391,6 +401,7 @@ const PAGE_SETUP: usize = 3;
 const PAGE_PANEL: usize = 4;
 const PAGE_ROOT: usize = 5;
 const PAGE_LANGUAGE: usize = 6;
+const PAGE_WALLPAPERS: usize = 7;
 
 impl Ui {
     pub fn new() -> Self {
@@ -420,7 +431,11 @@ impl Ui {
             dlg_scale: Fade::new(1.2),
             compact: Spring::ios(0.0, 0.8, 0.3),
             compact_drag: 0.0,
-            scroll: [Scroll::default(); 7],
+            scroll: [Scroll::default(); 8],
+            grown: [0.0; 4],
+            words: String::new(),
+            places: vec![(0, 0); crate::gfx::PLACES],
+            frame: 1,
             root_from: Screen::Main,
             hits: Vec::new(),
             touch: None,
@@ -496,6 +511,7 @@ impl Ui {
                 true
             }
             Screen::Panel => { self.act(Action::ClosePanel); true }
+            Screen::Wallpapers => { self.nav(self.root_from, self.tab, Nav::Shrink); true }
             Screen::Root | Screen::Language => { self.nav(self.root_from, self.tab, Nav::Pop); true }
             _ => false,
         }
@@ -511,6 +527,8 @@ impl Ui {
             log::info!("GPU driver import: {n:?}");
             self.toast(if n.is_empty() { "No Vulkan driver in this file" } else if crate::ios::running() { "Driver imported: used from the next start" } else { "Driver imported" });
         }
+        #[cfg(target_os = "android")]
+        if let Some(w) = crate::android::searched() { self.words = w.trim().into(); self.scroll[PAGE_WALLPAPERS].y = 0.0; }
         #[cfg(target_os = "android")]
         if let Some(uri) = crate::android::picked_ipa() {
             match crate::android::open_uri(&uri) { Some(f) => crate::ipa::import(f, self.ipa_to.take().unwrap_or(firmware::current())), None => self.toast("This file cannot be read") }
@@ -547,6 +565,7 @@ impl Ui {
         if crate::ios::take_cpu_notice() { self.toast = Some(("GPU not available: iOS runs on the CPU, slower".into(), 5.0)); }
         let importing = crate::ipa::busy();
         if let Some(n) = crate::ipa::take_news() { self.toast = Some((n, if importing { 60.0 } else { 5.0 })); }
+        if let Some(n) = crate::gallery::take_news() { self.toast = Some((n, 4.0)); }
         if let Some(n) = crate::sileo::take_news() { self.toast = Some((n, 5.0)); }
         if let Some(n) = crate::root::take_news() {
             self.toast = Some((n, 5.0));
@@ -558,7 +577,7 @@ impl Ui {
             if let Some(v) = crate::update::take_found() { self.newer = v; self.toast = None; self.ask(Confirm::Update); }
         }
         self.time += dt;
-        let mut moving = importing | (self.screen == Screen::Root) | crate::update::busy() | crate::sileo::step().is_some() | self.lens.step(dt) | self.trans.step(dt) | self.press.step(dt) | self.compact.step(dt);
+        let mut moving = importing | (self.screen == Screen::Root) | crate::update::busy() | crate::gallery::busy() | crate::sileo::step().is_some() | self.lens.step(dt) | self.trans.step(dt) | self.press.step(dt) | self.compact.step(dt);
         moving |= self.dlg.step(dt) | self.dlg_scale.step(dt);
         if self.trans.x >= 0.999 { self.prev = None; }
         // Lens lift: held at least 0.22 s, and dropped only once the lens is near its slot.
@@ -643,7 +662,7 @@ impl Ui {
 
     // ---------- Input ----------
 
-    fn page(&self) -> usize { match self.screen { Screen::Setup(_) => PAGE_SETUP, Screen::Panel => PAGE_PANEL, Screen::Root => PAGE_ROOT, Screen::Language => PAGE_LANGUAGE, _ => self.tab } }
+    fn page(&self) -> usize { match self.screen { Screen::Setup(_) => PAGE_SETUP, Screen::Panel => PAGE_PANEL, Screen::Root => PAGE_ROOT, Screen::Language => PAGE_LANGUAGE, Screen::Wallpapers => PAGE_WALLPAPERS, _ => self.tab } }
 
     /// phase 0 down, 1 move, 2 up.
     pub fn touch(&mut self, id: u64, phase: u8, x: f32, y: f32) {
@@ -893,6 +912,25 @@ impl Ui {
                 #[cfg(target_os = "android")]
                 crate::android::pick_ipa();
             }
+            Action::Wallpapers => {
+                if let Some(h) = self.hits.iter().find(|h| h.a == a) { self.grown = [h.x, h.y, h.w, h.h]; }
+                self.root_from = self.screen;
+                self.scroll[PAGE_WALLPAPERS].y = 0.0;
+                self.nav(Screen::Wallpapers, self.tab, Nav::Grow);
+                crate::gallery::open();
+            }
+            Action::SearchAll => { self.words.clear(); crate::gallery::open(); }
+            Action::Search => {
+                #[cfg(target_os = "android")]
+                crate::android::search(&self.words);
+            }
+            Action::Wallpaper(id) => match crate::gallery::step(id) {
+                crate::gallery::Step::Get => if let Some(i) = crate::gallery::found("").iter().find(|i| i.id == id) { crate::gallery::download(i); },
+                crate::gallery::Step::Getting(_) => {}
+                crate::gallery::Step::Ready if !crate::ios::prepared() => self.toast("Prepare iOS first, under Firmware"),
+                crate::gallery::Step::Ready => crate::gallery::apply(id, crate::ios::root()),
+                crate::gallery::Step::Applied => crate::gallery::forget(),
+            },
             Action::Sileo => {
                 if !crate::ios::prepared() && cfg!(target_os = "android") { self.toast("Prepare iOS first, under Firmware"); return; }
                 if firmware::current().build != "22H124" { self.toast("Sileo works in iOS 18 only"); return; }
@@ -1022,9 +1060,20 @@ impl Ui {
             Nav::Push => (-t * 0.3 * w, 1.0 - t, (1.0 - t) * w, 1.0),
             Nav::Pop => (t * w, 1.0, -(1.0 - t) * 0.3 * w, t),
             Nav::Fade => (0.0, 1.0 - t, 0.0, t),
+            // The page grows out of its row and shrinks back into it: the old one goes first, then the new one comes.
+            Nav::Grow => (0.0, 1.0 - 2.5 * t, 0.0, 2.5 * t - 1.5),
+            Nav::Shrink => (0.0, 1.0 - 2.5 * t, 0.0, 2.0 * t),
         };
         let old_on_top = self.nav == Nav::Pop;
         if !old_on_top { self.draw_prev(d, old_ox, old_a); }
+        if matches!(self.nav, Nav::Grow | Nav::Shrink) && t < 1.0 {
+            let k = if self.nav == Nav::Grow { t } else { 1.0 - t }.clamp(0.0, 1.0);
+            let [x, y, rw, rh] = self.grown;
+            let to = |a: f32, b: f32| a + (b - a) * k;
+            // Clear at the end, where the page itself has taken over.
+            let a = if self.nav == Nav::Grow { (4.0 * (1.0 - t)).min(1.0) } else { (3.0 * k).min(1.0) };
+            d.rect(Layer::Scene, to(x, 0.0), to(y, 0.0), to(rw, w), to(rh, self.h), 26.0, rgba(0x1C1C1E, a));
+        }
         d.ox = new_ox;
         d.alpha = new_a.clamp(0.0, 1.0);
         self.draw_page(d);
@@ -1054,6 +1103,7 @@ impl Ui {
             Screen::Panel => self.panel(d),
             Screen::Root => self.root(d),
             Screen::Language => self.language(d),
+            Screen::Wallpapers => self.wallpapers(d),
         }
     }
 
@@ -1621,6 +1671,7 @@ impl Ui {
             Row::Value("package-plus", "Import IPA", String::new(), Action::ImportIpa),
             Row::Value("wifi", "Wi-Fi name in iOS", if wifi_named() { "Real" } else { "Hidden" }.into(), Action::WifiName),
         ];
+        if firmware::current().build == "22H124" { ios.insert(4, Row::Value("image", "Wallpapers", String::new(), Action::Wallpapers)); }
         if crate::ios::has_passcode() { ios.push(Row::Danger("trash-2", "Remove iOS passcode", Action::RemovePasscode)); }
         y = self.group(d, x, y, w, "iOS", &ios);
         let toggles = self.display_rows();
@@ -1680,6 +1731,69 @@ impl Ui {
         rows.extend(LANGS.iter().enumerate().map(|(i, l)| Row::Check(l.name, if l.ios_only() { "iOS only" } else { "" }, now == Some(i), Action::SetLanguage(Some(i)))));
         let y = self.group(d, 16.0, y - 22.0, self.w - 32.0, "", &rows);
         self.end_page(PAGE_LANGUAGE, y + 30.0 + sy);
+    }
+
+    /// Wallpapers from the web, for iOS 18: a picture, its name and one button each.
+    fn wallpapers(&mut self, d: &mut Draw) {
+        use crate::gallery::{self, Step};
+        self.frame += 1;
+        for (id, px) in gallery::take_pics() {
+            // In the place that was not drawn for the longest time.
+            let n = (0..self.places.len()).min_by_key(|&n| self.places[n].1).unwrap();
+            self.places[n] = (id, self.frame);
+            d.f.pics.push((n, px));
+        }
+        let sy = self.scroll[PAGE_WALLPAPERS].y;
+        let (x, w) = (16.0, self.w - 32.0);
+        let y = self.back_row(d, self.top + 14.0 - sy);
+        let mut y = self.title(d, y, "Wallpapers", "From cowabun.ga, made by its users. Needs internet.");
+        pill(d, x, y, w, 44.0, 22.0, 0x2C2C2E, self.pressed(Action::Search));
+        d.icon(Layer::Over, "search", x + 14.0, y + 12.0, 20.0, rgba(MUTED, 1.0));
+        let words = self.words.clone();
+        d.fit(Layer::Over, x + 44.0, y + 12.0, 16.0, FontW::Medium, rgba(if words.is_empty() { MUTED } else { INK }, 1.0), if words.is_empty() { "Search" } else { &words }, w - 92.0);
+        self.hit(x, y, w, 44.0, Action::Search);
+        if !words.is_empty() {
+            d.icon(Layer::Over, "x", x + w - 34.0, y + 12.0, 20.0, rgba(MUTED, 1.0));
+            self.hit(x + w - 48.0, y, 48.0, 44.0, Action::SearchAll);
+        }
+        y += 60.0;
+        let items = gallery::found(&words);
+        if items.is_empty() {
+            let (failed, busy) = (gallery::failed(), gallery::busy());
+            d.text_center(Layer::Scene, self.w / 2.0, y + 40.0, 15.0, FontW::Medium, rgba(MUTED, 1.0), if failed { "The list could not be loaded. Check your internet." } else if busy { "Loading…" } else { "Nothing found" });
+            if failed { self.small_button(d, x, y + 80.0, w, "Check again", "refresh-cw", Action::SearchAll); }
+            return self.end_page(PAGE_WALLPAPERS, y + 130.0 + sy);
+        }
+        let gap = 12.0;
+        let cols = ((w + gap) / 190.0).floor().max(2.0);
+        let cw = (w - gap * (cols - 1.0)) / cols;
+        let ph = cw * gallery::PIC.1 as f32 / gallery::PIC.0 as f32;
+        let rh = ph + 98.0;
+        for (n, item) in items.iter().enumerate() {
+            let (cx, cy) = (x + (n as f32 % cols) * (cw + gap), y + (n as f32 / cols).floor() * rh);
+            if cy + rh < 0.0 || cy > self.h { continue; }
+            d.rect(Layer::Under, cx, cy, cw, ph, 22.0, rgba(0x1C1C1E, 1.0));
+            if let Some(p) = self.places.iter().position(|p| p.0 == item.id) {
+                self.places[p].1 = self.frame;
+                d.picture(Layer::Under, cx, cy, cw, ph, 22.0, p);
+            } else {
+                d.icon(Layer::Over, "image", cx + cw / 2.0 - 14.0, cy + ph / 2.0 - 14.0, 28.0, rgba(MUTED, 0.6));
+                gallery::want(item);
+            }
+            d.fit(Layer::Over, cx + 4.0, cy + ph + 8.0, 14.0, FontW::Bold, rgba(INK, 1.0), &item.name, cw - 8.0);
+            d.fit(Layer::Over, cx + 4.0, cy + ph + 26.0, 12.0, FontW::Medium, rgba(MUTED, 1.0), &item.by, cw - 8.0);
+            let (step, a) = (gallery::step(item.id), Action::Wallpaper(item.id));
+            let (label, bg, ink) = match step {
+                Step::Get => ("Download".into(), 0x2C2C2E, INK),
+                Step::Getting(n) => (format!("{:.1} MB", n as f32 / 1e6), 0x2C2C2E, MUTED),
+                Step::Ready => ("Apply".into(), GREEN, 0x000000),
+                Step::Applied => ("Applied".into(), 0x1C1C1E, GREEN),
+            };
+            pill(d, cx, cy + ph + 46.0, cw, 36.0, 18.0, bg, self.pressed(a));
+            d.fit_center(Layer::Over, cx + cw / 2.0, cy + ph + 55.0, 14.0, FontW::Bold, rgba(ink, 1.0), &label, cw - 16.0);
+            self.hit(cx, cy + ph + 42.0, cw, 44.0, a);
+        }
+        self.end_page(PAGE_WALLPAPERS, y + (items.len() as f32 / cols).ceil() * rh + sy);
     }
 
     /// Opened from Settings; asks for root first. Without it there is nothing to choose.

@@ -259,3 +259,17 @@ Cada iOS conserva sus propias apps y ajustes.
 ¿Qué iOS recibe la app?
 Sileo solo funciona en iOS 18
 El primer inicio tarda unos minutos. Mantén Androi abierto.
+Fondos
+De cowabun.ga, hechos por sus usuarios. Necesita internet.
+Buscar
+No se pudo cargar la lista. Revisa tu internet.
+Cargando…
+No se encontró nada
+Aplicar
+Aplicado
+La descarga falló. Revisa tu internet.
+iOS lo mostrará en su próximo inicio
+El fondo está en la pantalla bloqueada de iOS
+iOS no aceptó el fondo
+Este fondo está dañado
+Este fondo es demasiado grande

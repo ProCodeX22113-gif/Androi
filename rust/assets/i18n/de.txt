@@ -259,3 +259,17 @@ Jedes iOS behält seine eigenen Apps und Einstellungen.
 Welches iOS bekommt die App?
 Sileo funktioniert nur in iOS 18
 Der erste Start dauert einige Minuten. Lass Androi geöffnet.
+Hintergrundbilder
+Von cowabun.ga, von dessen Nutzern gemacht. Braucht Internet.
+Suchen
+Die Liste konnte nicht geladen werden. Prüfe dein Internet.
+Wird geladen…
+Nichts gefunden
+Anwenden
+Angewendet
+Der Download ist fehlgeschlagen. Prüfe dein Internet.
+iOS zeigt es ab dem nächsten Start
+Das Hintergrundbild ist auf dem iOS-Sperrbildschirm
+iOS hat das Hintergrundbild nicht angenommen
+Dieses Hintergrundbild ist beschädigt
+Dieses Hintergrundbild ist zu groß

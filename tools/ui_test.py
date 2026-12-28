@@ -822,6 +822,23 @@ def do(scr, p, n, steps, speaker):
         found = name[0] == "?" and len(scr.changes) > changes and not same(was, b"".join(scr.rows(6)))
 
 
+def wallpaper():
+    """What the app's page of wallpapers does when one is applied (rust/src/gallery.rs): iOS starts with it."""
+    import sqlite3
+    url = "https://raw.githubusercontent.com/SerStars/nugget-wallpapers/main/wallpapers/custom/RollingHills.tendies"
+    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", "test.tendies", url], check=True)
+    out = subprocess.run(["rust/target/release/androi-ipa", "wallpaper", "test.tendies", ROOT], check=True, capture_output=True, text=True).stdout
+    db = sqlite3.connect(f"{ROOT}/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")
+    tables = ("poster", "posterAttributes", "posterRoleMembership")
+    say("schema", [r[0] for r in db.execute("SELECT sql FROM sqlite_master")])
+    say("before", {t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables})
+    with db:
+        for l in out.splitlines():
+            db.execute(l)
+    say("after", {t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables})
+    db.close()
+
+
 def time_zone(name):
     """The phone's zone, as the app sets it before every boot (ios.rs, reset_timezone): the clock must show it."""
     d = f"{ROOT}/private/var/db/timezone"
@@ -894,6 +911,8 @@ def main():
         say(f"== boot {n}")
         if n > 1:  # as the app does before every boot
             subprocess.run(["rust/target/release/androi-ci", "ready", ROOT])
+            if os.environ.get("UI_TEST") == "ui-wallpaper":
+                wallpaper()
         time_zone("Asia/Jakarta")
         global HOST
         HOST, gpu = gpu_host(n)

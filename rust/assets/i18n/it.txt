@@ -259,3 +259,17 @@ Ogni iOS mantiene le proprie app e impostazioni.
 Quale iOS riceve l’app?
 Sileo funziona solo in iOS 18
 Il primo avvio richiede qualche minuto. Tieni aperto Androi.
+Sfondi
+Da cowabun.ga, creati dai suoi utenti. Serve internet.
+Cerca
+Impossibile caricare l’elenco. Controlla la connessione.
+Caricamento…
+Nessun risultato
+Applica
+Applicato
+Download non riuscito. Controlla la connessione.
+iOS lo mostrerà al prossimo avvio
+Lo sfondo è sulla schermata di blocco di iOS
+iOS non ha accettato lo sfondo
+Questo sfondo è danneggiato
+Questo sfondo è troppo grande

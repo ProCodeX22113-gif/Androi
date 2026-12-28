@@ -259,3 +259,17 @@ Setiap iOS punya aplikasi dan pengaturannya sendiri.
 Aplikasinya masuk ke iOS mana?
 Sileo hanya berfungsi di iOS 18
 Start pertama butuh beberapa menit. Biarkan Androi terbuka.
+Wallpaper
+Dari cowabun.ga, buatan penggunanya. Perlu internet.
+Cari
+Daftar gagal dimuat. Cek internetmu.
+Memuat…
+Tidak ada hasil
+Terapkan
+Diterapkan
+Unduhan gagal. Cek internetmu.
+iOS menampilkannya saat dinyalakan lagi
+Wallpaper sudah di Layar Kunci iOS
+iOS tidak menerima wallpaper ini
+Wallpaper ini rusak
+Wallpaper ini terlalu besar

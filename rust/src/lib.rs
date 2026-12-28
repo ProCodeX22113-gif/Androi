@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod ios;
 #[cfg(target_os = "android")]
 pub mod ios_window;
+pub mod gallery;
 pub mod ipa;
 pub mod logs;
 pub mod motion;
@@ -23,6 +24,7 @@ pub mod prep;
 pub mod root;
 pub mod sileo;
 pub mod sound;
+pub mod tendies;
 pub mod ui;
 pub mod update;
 
