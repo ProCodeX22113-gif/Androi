@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: Sileo opened from the page it is on, what launchd has against the daemons of packages; before: Sileo in a container of iOS, as installd wants it; before: Sileo opened first, launchctl with a weak import; before: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
+# Last round: both of the last two icons, the names of launchd's entitlements; before: Sileo opened from the page it is on, what launchd has against the daemons of packages; before: Sileo in a container of iOS, as installd wants it; before: Sileo opened first, launchctl with a weak import; before: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
@@ -70,6 +70,7 @@ mkdir -p iosroot/private/var/db/androi-inbox; touch iosroot/private/var/db/andro
 run launchctl 60 /var/jb/usr/bin/launchctl error 147
 O=$(ls /usr/lib/llvm-*/bin/llvm-objdump llvm-objdump 2>/dev/null | head -1)
 $O -d --no-show-raw-insn --arch=arm64e iosroot/sbin/launchd 2>/dev/null > /tmp/ld.txt; grep -n '#0x93\b' /tmp/ld.txt | head -20 | tee logs27/launchd-147.txt
+strings -n 12 iosroot/sbin/launchd | grep 'com.apple.private\|com.apple.security' > logs27/launchd-names.txt
 grep -B60 -A6 '#0x93$' /tmp/ld.txt | cut -c1-110 | head -400 >> logs27/launchd-147.txt
 run dpkg 120 /var/jb/usr/bin/dpkg -l
 run uicache 60 /var/jb/usr/bin/dash -c 'echo hello; ls /var/jb/Applications'
