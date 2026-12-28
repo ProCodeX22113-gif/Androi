@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Counts the instructions past ARMv8.2 in a prepared cache's code: what is left traps on older phones (androk/src/isa.rs does some).
+"""Counts the instructions past ARMv8.2 in the code of a prepared cache's libraries: what is left traps on older phones (androk/src/isa.rs does some).
 
 newer_isa.py <folder of the cache>
 """
@@ -20,16 +20,48 @@ KINDS = {  # name: [(mask, value)]; done: isa.rs has it
     "MOPS": [(0x3F200C00, 0x19000400)], "LRCPC3": [(0xBFE0FC00, 0x99000800), (0xBFE0FC00, 0x99400800), (0x3FFFFC00, 0x19800800)], "RNDR": [(0xFFFFFFC0, 0xD53B2400)], "SME/SVE": [(0xFFFFF0FF, 0xD503417F & 0xFFFFF0FF)],
 }
 total = dict.fromkeys(KINDS, 0)
+where = {name: {} for name in KINDS}
 words = 0
-for path in sorted(glob.glob(os.path.join(sys.argv[1], "dyld_shared_cache_arm64e*"))):
+folder = sys.argv[1]
+name = "dyld_shared_cache_arm64e_x1" if os.path.exists(folder + "/dyld_shared_cache_arm64e_x1") else "dyld_shared_cache_arm64e"
+parts = []  # address, size, the file's bytes there
+for path in sorted(glob.glob(os.path.join(folder, name + "*"))):
     with open(path, "rb") as f: head = f.read(0x1000)
     if head[:7] != b"dyld_v1": continue
     at, count = struct.unpack_from("<II", head, 0x10)
     for i in range(count):
-        _, size, off, _, prot = struct.unpack_from("<QQQII", head, at + i * 32)
-        if not prot & 4 or not size: continue
-        w = np.fromfile(path, "<u4", size // 4, offset=off)
-        words += len(w)
-        for name, forms in KINDS.items(): total[name] += int(sum(np.count_nonzero(w & m == v) for m, v in forms))
-print(f"{words} words; of these, constants among them:")
-for name, n in total.items(): print(f"{n:10} {name}")
+        addr, size, off, _, prot = struct.unpack_from("<QQQII", head, at + i * 32)
+        if prot & 4 and size: parts.append((addr, size, np.memmap(path, "u1", "r", off, size)))
+
+
+def read(addr, size):
+    for a, n, b in parts:
+        if a <= addr and addr + size <= a + n: return b[addr - a:addr - a + size].tobytes()
+
+
+with open(os.path.join(folder, name), "rb") as f:
+    f.seek(0x1C0); at, count = struct.unpack("<II", f.read(8))
+    f.seek(at); images = f.read(count * 32)
+    for i in range(count):
+        base, _, _, text, _ = struct.unpack_from("<QQQII", images, i * 32)
+        f.seek(text); library = f.read(200).split(b"\0")[0].decode()
+        head = read(base, 32)
+        if not head: continue
+        commands, size = struct.unpack_from("<II", head, 16)
+        body, c = read(base + 32, size), 0
+        for _ in range(commands):  # the sections of instructions
+            cmd, length = struct.unpack_from("<II", body, c)
+            if cmd == 0x19:
+                for s in range(struct.unpack_from("<I", body, c + 64)[0]):
+                    addr, n = struct.unpack_from("<QQ", body, c + 72 + s * 80 + 32)
+                    if not struct.unpack_from("<I", body, c + 72 + s * 80 + 64)[0] & 0x80000400: continue
+                    code = read(addr + 3 & ~3, max(n - 3, 0) & ~3)
+                    if not code: continue
+                    w = np.frombuffer(code, "<u4"); words += len(w)
+                    for kind, forms in KINDS.items():
+                        k = int(sum(np.count_nonzero(w & m == v) for m, v in forms))
+                        if k: total[kind] += k; where[kind][library] = where[kind].get(library, 0) + k
+            c += length
+print(f"{words} words of code in {count} libraries; of these:")
+for kind, n in total.items():
+    print(f"{n:10} {kind}: " + ", ".join(f"{l.rsplit('/', 1)[-1]} {k}" for l, k in sorted(where[kind].items(), key=lambda x: -x[1])[:12]))

@@ -342,12 +342,8 @@ fn x1_part(b: &mut [u8], libraries: &[u64], rooms: &mut [Room], pac: bool, old: 
         if prot & 4 == 0 || size == 0 { continue; }
         let part = b.get_mut(off..off + size as usize).ok_or(format!("out of range at {off:#x}"))?;
         for (at, len) in code_of(part, addr, libraries, addr == FIRST)? {
-            // iOS 27 has a section "of instructions" that starts at an odd address: only whole words can be any.
-            let (start, end) = (at.next_multiple_of(4), (at + len) & !3);
-            let from = at.checked_sub(addr).filter(|o| o + len <= size).map(|_| start - addr).ok_or(format!("code at {at:#x} is not in its part"))? as usize;
-            if start >= end { continue; }
-            let at = start;
-            let words = unsafe { std::slice::from_raw_parts_mut(part[from..].as_mut_ptr() as *mut u32, (end - start) as usize / 4) };
+            let from = at.checked_sub(addr).filter(|o| o + len <= size && o % 4 == 0).ok_or(format!("code at {at:#x} is not in its part"))? as usize;
+            let words = unsafe { std::slice::from_raw_parts_mut(part[from..].as_mut_ptr() as *mut u32, len as usize / 4) };
             if fresh {
                 strays += words.iter().enumerate().filter(|(_, w)| *w >> 26 == 5).filter(|(i, w)| {
                     let to = (at + *i as u64 * 4).wrapping_add((((**w << 6) as i32 >> 4) as i64) as u64);
@@ -380,7 +376,8 @@ fn code_of(b: &[u8], addr: u64, libraries: &[u64], first: bool) -> Result<Vec<(u
     // No library: a part with stubs, after a page for its header. The first part has the lists of all libraries and no code; the
     // address of one, 0x2_91c4_f000, reads like an instruction of the A20.
     if code.is_empty() && !first { code.push((addr + vm::PAGE, size.saturating_sub(vm::PAGE))); }
-    Ok(code)
+    // iOS 27 has a section "of instructions" that starts at an odd address: only whole words can be any.
+    Ok(code.into_iter().map(|(at, len)| (at.next_multiple_of(4), (at + len) & !3)).filter(|(at, end)| at < end).map(|(at, end)| (at, end - at)).collect())
 }
 
 /// The sections with instructions of the library whose header is at `o`: address and size.
@@ -721,6 +718,8 @@ mod tests {
         assert_eq!(x1_part(&mut b, &[at + 0x1000], &mut space, true, false, true), Ok(1));
         assert_eq!((le32(&b, 0x2030), le32(&b, 0x2038)), (smin, smin));
         assert_ne!(le32(&b, 0x2034), smin);
+        // The way of an iOS that moves to a phone without pointer authentication.
+        assert!(prepare_file(&mut b, false, true, &[at + 0x1000], 0).is_ok());
     }
 
     /// Without pointer authentication `retab` becomes `ret` in a library's code, and a constant beside it stays, though it reads as LDRAA.
