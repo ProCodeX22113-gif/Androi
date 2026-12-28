@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: 0.3 as it goes out, at 2x without its glass
+# Last round: a CPU of ARMv8.2 (Snapdragon 865, 6 Gen 3): iOS prepared by 0.3's way first, then without LDAPUR, STLUR and signatures
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
@@ -53,6 +53,10 @@ rust/target/release/androi-ipa vlc.ipa iosroot
 find iosroot/private/var -name '*.csstore*' -print -delete | head
 ls -la iosroot/System/Library/PrivateFrameworks/EmailDaemon.framework | grep -i 'mom\|plist'
 run tzinit 180 /usr/libexec/tzinit
+# Prepared above as 0.3 did it; from here for a CPU without pointer authentication and LRCPC2.
+export ANDROK_NOPAC=1
+run tzinit-old 900 /usr/libexec/tzinit
+python3 tools/newer_isa.py iosroot/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld | tee logs27/isa.txt
 # iOS on the GPU's path (lavapipe), with pictures of the screen.
 GPU_HOST=tools/gpu-linux/out/gpu-host timeout 1700 python3 tools/ios27_boot.py androk/target/release/androk iosroot logs27 600 | tee logs27/watch.txt
 pkill -KILL androk; pkill -KILL gpu-host

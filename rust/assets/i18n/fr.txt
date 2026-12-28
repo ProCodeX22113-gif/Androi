@@ -258,3 +258,4 @@ Arrêtez d’abord iOS
 Chaque iOS garde ses propres apps et réglages.
 Quel iOS reçoit l’app ?
 Sileo ne fonctionne que sous iOS 18
+Le premier démarrage prend quelques minutes. Garde Androi ouvert.

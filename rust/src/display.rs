@@ -217,7 +217,7 @@ struct Frame { buffer: *mut c_void, size: (i32, i32), fence: i32, seq: u32, flag
 fn apply(s: &mut State, frame: Option<Frame>) {
     let Some(a) = api() else { return };
     if frame.as_ref().is_some_and(|f| s.on_screen != Some(f.size)) { s.on_screen = frame.as_ref().map(|f| f.size); }
-    let look = (s.visible && s.on_screen.is_some(), s.on_screen);
+    let look = (s.visible && s.on_screen.is_some() && crate::ios::has_picture(), s.on_screen);
     let Some(l) = s.layer.as_mut() else { return };
     let t = (a.tx_create)();
     if let Some(f) = frame {
@@ -292,7 +292,7 @@ pub fn set_visible(v: bool) {
 }
 
 /// Whether the host's frames reach the screen this way now.
-pub fn linked() -> bool { let shown = ST.lock().unwrap().on_screen.is_some(); shown && CLIENT.lock().unwrap().fd >= 0 }
+pub fn linked() -> bool { let shown = ST.lock().unwrap().on_screen.is_some(); shown && CLIENT.lock().unwrap().fd >= 0 && crate::ios::has_picture() }
 
 fn listen() {
     unsafe {

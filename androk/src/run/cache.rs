@@ -4,6 +4,8 @@
 //! After iDroid's kernel/loader.cpp (GPL-3.0): mappings, the dynamic region.
 
 use super::{log, vm};
+use crate::rewrite::Room;
+use std::io::Write;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -12,10 +14,10 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 pub static BASE: AtomicU64 = AtomicU64::new(0);
 pub const DIR: &str = "System/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
 const MAIN: &str = "dyld_shared_cache_arm64e";
-/// iOS 27's for the A20, whose instructions no phone has: x1_prepare writes others.
+/// iOS 27's for the A20, whose instructions no phone has: x1_part writes others.
 const MAIN_X1: &str = "dyld_shared_cache_arm64e_x1";
 fn main(dir: &Path) -> &'static str { if dir.join(MAIN_X1).is_file() { MAIN_X1 } else { MAIN } }
-/// What x1_prepare had no room for in its place: [count, then address and length of each], then their pages.
+/// What x1_part had no room for in its place: [count, then address and length of each], then their pages.
 const ROOMS: &str = ".androk-rooms";
 
 struct Mapping { addr: u64, size: u64, off: u64, prot: u32 }
@@ -298,47 +300,61 @@ fn apply(dir: &Path, words: &[(u64, u32, u32)], tell: bool) -> Result<(usize, us
     Ok((done, other))
 }
 
-/// The code of a cache for the A20, in words that every arm64 CPU has: only what the libraries' headers call instructions,
-/// as constants can look like them, and the parts between the libraries, which are branches alone.
-fn x1_prepare(dir: &Path, pac: bool) -> Result<usize, String> {
-    use crate::rewrite::{x1_code, Room};
-    let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    let mut parts = vec![];
-    for p in files(dir) {
-        let f = std::fs::File::options().read(true).write(true).open(&p).map_err(|e| err(&p, e))?;
-        if let Some((h, m)) = mappings(&f) { parts.push((p, f, h, m)); }
-    }
-    let images = libraries(dir)?;
-    let first = parts.first().and_then(|p| p.3.first()).map_or(0, |m| m.addr);
-    // Free addresses between the parts.
-    let mut taken: Vec<(u64, u64)> = parts.iter().flat_map(|p| p.3.iter().map(|m| (m.addr, m.addr + m.size))).collect();
+/// What of the code for the A20 does not fit in its place, in the free addresses between the parts; with what an earlier run put there.
+fn rooms(dir: &Path) -> Result<Vec<Room>, String> {
+    let mut taken: Vec<(u64, u64)> = files(dir).iter().filter_map(|p| mappings(&std::fs::File::open(p).ok()?)).flat_map(|(_, m)| m).map(|m| (m.addr, m.addr + m.size)).collect();
     taken.sort();
     let mut rooms: Vec<Room> = taken.windows(2).filter(|w| w[1].0 > w[0].1).map(|w| Room { at: w[0].1, size: w[1].0 - w[0].1, words: vec![] }).collect();
-    let mut n = 0;
-    for (p, f, _, maps) in &parts {
-        for m in maps.iter().filter(|m| m.prot & 4 != 0) {
-            let mut b = vec![0u32; m.size as usize / 4];
-            let bytes = unsafe { std::slice::from_raw_parts_mut(b.as_mut_ptr() as *mut u8, b.len() * 4) };
-            f.read_exact_at(bytes, m.off).map_err(|e| err(p, e))?;
-            for (at, size) in code_of(bytes, m.addr, &images, m.addr == first)? {
-                let from = at.checked_sub(m.addr).filter(|o| o + size <= m.size).ok_or(format!("code at {at:#x} is not in its part"))? as usize / 4;
-                let words = &mut b[from..from + size as usize / 4];
-                n += x1_code(words, at, &mut rooms)?;
-                crate::rewrite::code(words, pac);
-            }
-            f.write_all_at(unsafe { std::slice::from_raw_parts(b.as_ptr() as *const u8, b.len() * 4) }, m.off).map_err(|e| err(p, e))?;
-        }
+    let Ok(b) = std::fs::read(dir.join(ROOMS)) else { return Ok(rooms) };
+    let mut off = vm::PAGE as usize;
+    for i in 0..le64(&b, 0) as usize {
+        let (at, len) = (le64(&b, 8 + i * 16), le64(&b, 16 + i * 16) as usize);
+        let r = rooms.iter_mut().find(|r| r.at == at).filter(|_| off + len <= b.len()).ok_or(format!("{ROOMS}: {at:#x}"))?;
+        r.words = b[off..off + len].chunks_exact(4).map(|c| le32(c, 0)).collect();
+        // Each piece ends with the branch back, so zeros at the end are the rest of the page.
+        while r.words.last() == Some(&0) { r.words.pop(); }
+        off += len;
     }
-    rooms.retain(|r| !r.words.is_empty());
-    let mut out: Vec<u64> = vec![rooms.len() as u64];
-    out.extend(rooms.iter().flat_map(|r| [r.at, vm::round(r.words.len() as u64 * 4)]));
-    let mut out: Vec<u8> = out.iter().flat_map(|w| w.to_le_bytes()).collect();
+    Ok(rooms)
+}
+fn keep_rooms(dir: &Path, rooms: &[Room]) -> Result<(), String> {
+    let used: Vec<&Room> = rooms.iter().filter(|r| !r.words.is_empty()).collect();
+    let mut out = (used.len() as u64).to_le_bytes().to_vec();
+    out.extend(used.iter().flat_map(|r| [r.at, vm::round(r.words.len() as u64 * 4)]).flat_map(|w| w.to_le_bytes()));
     out.resize(vm::PAGE as usize, 0);
-    for r in &rooms {
+    for r in &used {
         out.extend(r.words.iter().flat_map(|w| w.to_le_bytes()));
         out.resize(vm::round(out.len() as u64) as usize, 0);
     }
-    std::fs::write(dir.join(ROOMS), out).map_err(|e| format!("{ROOMS}: {e}"))?;
+    let new = dir.join(".androk-rooms-new");
+    std::fs::File::create(&new).and_then(|mut f| { f.write_all(&out)?; f.sync_all() }).and_then(|_| std::fs::rename(&new, dir.join(ROOMS))).map_err(|e| format!("{ROOMS}: {e}"))
+}
+
+/// The code for the A20 in one part of the cache, in words that this CPU has: only what the libraries' headers call instructions,
+/// as constants can look like them, and the parts between the libraries, which are branches alone. `fresh`: no run was here before.
+fn x1_part(b: &mut [u8], libraries: &[u64], rooms: &mut [Room], pac: bool, old: bool, fresh: bool) -> Result<usize, String> {
+    if b.len() < 0x200 || &b[..7] != b"dyld_v1" { return Ok(0); }
+    let (mo, mc) = (le32(b, 0x10) as usize, le32(b, 0x14) as usize);
+    let (mut n, mut strays) = (0, 0);
+    for i in 0..mc {
+        let e = mo + i * 32;
+        let (addr, size, off, prot) = (le64(b, e), le64(b, e + 8), le64(b, e + 16) as usize, le32(b, e + 28));
+        if prot & 4 == 0 || size == 0 { continue; }
+        let part = b.get_mut(off..off + size as usize).ok_or(format!("out of range at {off:#x}"))?;
+        for (at, len) in code_of(part, addr, libraries, addr == FIRST)? {
+            let from = at.checked_sub(addr).filter(|o| o + len <= size && o % 4 == 0).ok_or(format!("code at {at:#x} is not in its part"))? as usize;
+            let words = unsafe { std::slice::from_raw_parts_mut(part[from..].as_mut_ptr() as *mut u32, len as usize / 4) };
+            if fresh {
+                strays += words.iter().enumerate().filter(|(_, w)| *w >> 26 == 5).filter(|(i, w)| {
+                    let to = (at + *i as u64 * 4).wrapping_add((((**w << 6) as i32 >> 4) as i64) as u64);
+                    rooms.iter().any(|r| to >= r.at && to < r.at + r.size)
+                }).count();
+                if strays >= HALF { return Err(BROKEN.into()); }
+            }
+            n += crate::rewrite::x1_code(words, at, rooms, old)?;
+            crate::rewrite::code(words, pac);
+        }
+    }
     Ok(n)
 }
 
@@ -379,7 +395,7 @@ fn instructions(b: &[u8], o: usize) -> Option<Vec<(u64, u64)>> {
     Some(out)
 }
 
-/// Maps what x1_prepare put between the parts.
+/// Maps what x1_part put between the parts.
 fn map_rooms(dir: &Path) -> Result<(), String> {
     let Ok(f) = std::fs::File::open(dir.join(ROOMS)) else { return Ok(()) };
     let mut h = vec![0; vm::PAGE as usize];
@@ -410,36 +426,72 @@ fn patch(dir: &Path, pac: bool) -> Result<(), String> {
 /// The app offers to prepare such an iOS again (rust/src/firmware.rs).
 const SPOILT: &str = ".androk-prepared-nopac";
 
+/// Until 0.3 a start that was ended in here left files half done, and the next one did them again: pointers with the cache's
+/// address added twice, branches to pieces that no file has. So many of those in a file are no accident.
+const HALF: usize = 8;
+const BROKEN: &str = "an earlier start was ended while it prepared this iOS: prepare it again";
+const FIRST: u64 = 0x1_8000_0000;
+
+/// Makes the cache's files ones for this CPU, once. It may be ended at any moment: what cannot be done twice is done to a copy,
+/// which takes the file's place whole, and the journal names the files that are done with their inodes.
 fn prepare(dir: &Path, pac: bool, x1: bool) -> Result<(), String> {
-    let marker = |pac| dir.join(format!(".androk-prepared-{}", if pac { "pac" } else { "plain" }));
+    use std::os::unix::fs::MetadataExt;
+    let marker = |s: &str| dir.join(format!(".androk-prepared-{s}"));
+    let mine = if pac { "pac" } else { "plain" };
     if dir.join(SPOILT).exists() { return Err("an older Androi spoilt this iOS: prepare it again".into()); }
-    if marker(pac).exists() { return Ok(()); }
-    let libraries = libraries(dir)?;
-    let rebased = marker(!pac).exists(); // on another CPU: only its code words are missing
+    let rebased = marker("pac").exists() || marker("plain").exists(); // on another CPU: only its code words are missing
+    let translated = marker(mine).exists();
+    // For CPUs without LRCPC2, which 0.3 did not know of.
+    let old = x1 && crate::rewrite::no_unscaled();
+    let more = old && !marker("old").exists();
+    if translated && !more { return Ok(()); }
     let t = std::time::Instant::now();
+    let journal = dir.join(".androk-journal");
+    let done = std::fs::read_to_string(&journal).unwrap_or_default();
+    let libraries = libraries(dir)?;
+    let copies = !rebased || more;
+    let mut space = if x1 && copies { rooms(dir)? } else { vec![] };
+    let fresh = !rebased && done.is_empty();
+    let limit = std::fs::File::open(dir.join(main(dir))).ok().and_then(|f| mappings(&f)).map_or(0, |(h, _)| le64(&h, 0xE8)); // sharedRegionSize
+    let new = dir.join(".androk-new");
     let (mut words, mut rebases) = (0, 0);
-    if x1 && !rebased { words = x1_prepare(dir, pac)?; }
     for p in files(dir) {
-        let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        let len = f.metadata().map_err(|e| e.to_string())?.len() as usize;
+        let err = |e: std::io::Error| format!("{}: {e}", p.display());
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let line = |ino: u64| format!("{name} {ino}");
+        if done.lines().any(|l| std::fs::metadata(&p).is_ok_and(|m| l == line(m.ino()))) { continue; }
+        let work = if copies { std::fs::copy(&p, &new).map_err(err)?; &new } else { &p };
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(work).map_err(err)?;
+        let meta = f.metadata().map_err(err)?;
+        let len = meta.len() as usize;
         let r = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, std::os::fd::AsRawFd::as_raw_fd(&f), 0) };
-        if r == libc::MAP_FAILED { return Err(format!("{}: {}", p.display(), std::io::Error::last_os_error())); }
+        if r == libc::MAP_FAILED { return Err(err(std::io::Error::last_os_error())); }
         let b = unsafe { std::slice::from_raw_parts_mut(r as *mut u8, len) };
-        let res = prepare_file(b, pac, rebased, &libraries);
+        let res = if x1 && copies { x1_part(b, &libraries, &mut space, pac, old, fresh) } else { Ok(0) }
+            .and_then(|n| if translated { Ok((n, 0)) } else { prepare_file(b, pac, rebased, &libraries, limit).map(|(w, r)| (w + n, r)) });
         unsafe { libc::msync(r, len, libc::MS_SYNC); libc::munmap(r, len); }
+        if res.as_ref().is_err_and(|e| e == BROKEN) { let _ = std::fs::write(dir.join(SPOILT), b""); }
         let (w, n) = res.map_err(|e| format!("{}: {e}", p.display()))?;
+        if copies {
+            f.sync_all().map_err(err)?;
+            if x1 && w != 0 { keep_rooms(dir, &space)?; }
+            std::fs::File::options().create(true).append(true).open(&journal).and_then(|mut j| { writeln!(j, "{}", line(meta.ino()))?; j.sync_all() }).map_err(err)?;
+            std::fs::rename(&new, &p).map_err(err)?;
+        }
         words += w;
         rebases += n;
     }
-    std::fs::write(marker(pac), b"").map_err(|e| e.to_string())?;
-    log(&format!("androk: shared cache prepared: {rebases} rebases, {words} code words, in {:?}", t.elapsed()));
+    if old { std::fs::write(marker("old"), b"").map_err(|e| e.to_string())?; }
+    std::fs::write(marker(mine), b"").map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&journal);
+    log(&format!("androk: shared cache prepared: {rebases} rebases, {words} code words, {} KB between the parts, in {:?}", space.iter().map(|r| r.words.len() / 256).sum::<usize>(), t.elapsed()));
     Ok(())
 }
 
-fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64]) -> Result<(usize, usize), String> {
+fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit: u64) -> Result<(usize, usize), String> {
     if b.len() < 0x200 || &b[..7] != b"dyld_v1" { return Ok((0, 0)); }
     let get = |b: &[u8], o: u64, n: u64| -> Result<(), String> { if o.checked_add(n).is_some_and(|e| e <= b.len() as u64) { Ok(()) } else { Err(format!("out of range at {o:#x}")) } };
-    let mut rebases = 0;
+    let (mut rebases, mut twice) = (0, 0);
     // mappings with slide info: 56-byte entries at 0x138/0x13c
     let (so, sc) = (le32(b, 0x138) as u64, le32(b, 0x13c) as u64);
     if so != 0 && !rebased {
@@ -461,6 +513,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64]) -> Re
                     get(b, loc, 8)?;
                     let raw = le64(b, loc as usize);
                     let (offset, next) = (raw & ((1 << 34) - 1), (raw >> 52) & 0x7FF);
+                    if limit != 0 && offset >= limit && raw >> 34 == 0 { twice += 1; if twice >= HALF { return Err(BROKEN.into()); } }
                     let v = if raw >> 63 != 0 { value_add + offset } else { (value_add + offset) | ((raw >> 34) & 0xFF) << 56 };
                     b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
                     rebases += 1;
@@ -470,7 +523,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64]) -> Re
             }
         }
     }
-    if b[..15] == *b"dyld_v1arm64ex1" && !rebased { return Ok((0, rebases)); } // x1_prepare did it
+    if b[..15] == *b"dyld_v1arm64ex1" && !rebased { return Ok((0, rebases)); } // x1_part did it
     let (mo, mc) = (le32(b, 0x10) as u64, le32(b, 0x14) as u64);
     get(b, mo, mc * 32)?;
     let mut words = 0;
@@ -481,7 +534,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64]) -> Re
         get(b, foff, size)?;
         let part = &mut b[foff as usize..(foff + size) as usize];
         // The thread pointer's reads are one word each, which no constant is; an LDRAA is one in a thousand of all words.
-        let plain = if pac { vec![] } else { code_of(part, addr, libraries, addr == 0x1_8000_0000)? };
+        let plain = if pac { vec![] } else { code_of(part, addr, libraries, addr == FIRST)? };
         let mut code = |at: u64, len: u64, pac| -> Result<(), String> {
             let at = at.checked_sub(addr).filter(|o| o + len <= size && o % 4 == 0).ok_or(format!("code at {at:#x} is not in its part"))?;
             words += crate::rewrite::code(unsafe { std::slice::from_raw_parts_mut(part[at as usize..].as_mut_ptr() as *mut u32, len as usize / 4) }, pac);
@@ -586,12 +639,68 @@ mod tests {
             b[0x208..0x210].copy_from_slice(&(2 * vm::PAGE).to_le_bytes());
             std::fs::write(dir.join(name), b).unwrap();
         }
-        x1_prepare(&dir, true).unwrap();
+        prepare(&dir, true, true).unwrap();
         let word = |name: &str, at: usize| le32(&std::fs::read(dir.join(name)).unwrap(), at);
         assert_eq!((word("dyld_shared_cache_arm64e_x1", 0x400), word("dyld_shared_cache_arm64e_x1", vm::PAGE as usize)), (SMIN, SMIN));
         assert_eq!(word("dyld_shared_cache_arm64e_x1.02", 0x400), SMIN);
         assert_ne!(word("dyld_shared_cache_arm64e_x1.02", vm::PAGE as usize), SMIN);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A part of the cache with two pages of pointers, each a chain of two, and a library's code.
+    fn part(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        let page = vm::PAGE as usize;
+        let mut b = vec![0u8; 4 * page];
+        let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
+        put(0, b"dyld_v1  arm64e");
+        // One mapping with slide info: address, size, file offset, slide info's offset and size.
+        for (o, v) in [(0x10, 0x200u32), (0x14, 1), (0x138, 0x240), (0x13C, 1), (0x21C, 3), (0x3000, 5), (0x3004, page as u32), (0x3008, 2)] { put(o, &v.to_le_bytes()); }
+        for (o, v) in [(0xE8, 0x1000_0000u64), (0x200, 0x1_8000_0000), (0x208, 4 * vm::PAGE), (0x240, 0x1_8000_4000), (0x248, 2 * vm::PAGE), (0x250, vm::PAGE), (0x258, 0x3000), (0x260, 64), (0x3010, FIRST)] { put(o, &v.to_le_bytes()); }
+        for i in 0..2 { put(0x3018 + 2 * i, &8u16.to_le_bytes()); }
+        for i in 0..2 { put((i + 1) * page + 8, &(0x4000u64 | 2 << 52).to_le_bytes()); put((i + 1) * page + 24, &0x5000u64.to_le_bytes()); }
+        std::fs::write(dir.join(MAIN), b).unwrap();
+    }
+
+    /// Helio G99's tester closed iOS 8 s after its first start; the next start added the cache's address to its pointers again.
+    #[test]
+    fn a_start_that_was_ended_goes_on() {
+        let dir = std::env::temp_dir().join(format!("androk-ended-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        part(&dir);
+        let raw = std::fs::read(dir.join(MAIN)).unwrap();
+        prepare(&dir, true, false).unwrap();
+        let good = std::fs::read(dir.join(MAIN)).unwrap();
+        assert_eq!((le64(&good, vm::PAGE as usize + 8), le64(&good, 2 * vm::PAGE as usize + 24)), (0x1_8000_4000, 0x1_8000_5000));
+        // Ended after the file was done and before the end: the journal knows it.
+        use std::os::unix::fs::MetadataExt;
+        std::fs::remove_file(dir.join(".androk-prepared-pac")).unwrap();
+        std::fs::write(dir.join(".androk-journal"), format!("{MAIN} {}\n", std::fs::metadata(dir.join(MAIN)).unwrap().ino())).unwrap();
+        prepare(&dir, true, false).unwrap();
+        assert_eq!(std::fs::read(dir.join(MAIN)).unwrap(), good);
+        // Ended while the copy was written: the file itself is as it was.
+        std::fs::remove_file(dir.join(".androk-prepared-pac")).unwrap();
+        std::fs::write(dir.join(MAIN), &raw).unwrap();
+        std::fs::write(dir.join(".androk-new"), &good[..5000]).unwrap();
+        prepare(&dir, true, false).unwrap();
+        assert_eq!(std::fs::read(dir.join(MAIN)).unwrap(), good);
+        assert!(!dir.join(".androk-new").exists() && !dir.join(".androk-journal").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What 0.3 left half done is found out, and the app offers to prepare it again.
+    #[test]
+    fn pointers_done_before_are_told() {
+        let mut b = vec![0u8; 0x10000];
+        let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
+        put(0, b"dyld_v1  arm64e");
+        for (o, v) in [(0x138, 0x240u32), (0x13C, 1), (0x3000, 5), (0x3004, 0x1000), (0x3008, HALF as u32)] { put(o, &v.to_le_bytes()); }
+        for (o, v) in [(0x250, 0x4000u64), (0x258, 0x3000), (0x260, 64), (0x3010, FIRST)] { put(o, &v.to_le_bytes()); }
+        for i in 0..HALF { put(0x4000 + i * 0x1000, &0x1_8000_4000u64.to_le_bytes()); }
+        let mut again = b.clone();
+        assert_eq!(prepare_file(&mut b, true, false, &[], 0x1_04B9_4000), Err(BROKEN.into()));
+        for i in 0..HALF { again[0x4000 + i * 0x1000..][..8].copy_from_slice(&0x4000u64.to_le_bytes()); }
+        assert_eq!(prepare_file(&mut again, true, false, &[], 0x1_04B9_4000), Ok((0, HALF)));
     }
 
     /// Without pointer authentication `retab` becomes `ret` in a library's code, and a constant beside it stays, though it reads as LDRAA.
@@ -604,7 +713,7 @@ mod tests {
         for (o, v) in [(0x10, 0x200u32), (0x14, 1), (0x21C, 5), (0x1000, 0xFEED_FACF), (0x1010, 1), (0x1020, 0x19), (0x1024, 72 + 2 * 80), (0x1020 + 64, 2),
             (0x1020 + 72 + 64, 0x8000_0400), (0x2000, retab), (0x2004, ldraa)] { put(o, &v.to_le_bytes()); }
         for (o, v) in [(0x200, at), (0x208, vm::PAGE), (0x1020 + 72 + 32, at + 0x2000), (0x1020 + 72 + 40, 4), (0x1020 + 152 + 32, at + 0x2004), (0x1020 + 152 + 40, 4)] { put(o, &v.to_le_bytes()); }
-        assert_eq!(prepare_file(&mut b, false, false, &[at + 0x1000]), Ok((1, 0)));
+        assert_eq!(prepare_file(&mut b, false, false, &[at + 0x1000], 0), Ok((1, 0)));
         assert_eq!((le32(&b, 0x2000), le32(&b, 0x2004)), (0xD65F_03C0, ldraa));
     }
 
@@ -614,7 +723,8 @@ mod tests {
     fn the_new_cache_is_prepared() {
         let dir = std::path::PathBuf::from(std::env::var("ANDROK_CACHE_27").unwrap());
         let t = std::time::Instant::now();
-        println!("{} words in {:?}", x1_prepare(&dir, true).unwrap(), t.elapsed());
+        prepare(&dir, true, true).unwrap();
+        println!("{:?}", t.elapsed());
         let mut h = vec![0; vm::PAGE as usize];
         std::fs::File::open(dir.join(ROOMS)).unwrap().read_exact_at(&mut h, 0).unwrap();
         for i in 0..le64(&h, 0) as usize { println!("room {:#x}: {} KB", le64(&h, 8 + i * 16), le64(&h, 16 + i * 16) / 1024); }

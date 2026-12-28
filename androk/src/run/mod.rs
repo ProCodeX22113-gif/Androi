@@ -119,7 +119,7 @@ fn x1_rewrite(code: &[(u64, u64)], at: u64) -> Result<u64, String> {
     let mut rooms = [crate::rewrite::Room { at, size: X1_ROOM, words: vec![] }];
     for &(addr, size) in code {
         let words = unsafe { std::slice::from_raw_parts_mut(addr as *mut u32, (size / 4) as usize) };
-        crate::rewrite::x1_code(words, addr, &mut rooms)?;
+        crate::rewrite::x1_code(words, addr, &mut rooms, crate::rewrite::no_unscaled())?;
         clear_cache(addr, size);
     }
     let words = &rooms[0].words;
@@ -341,6 +341,7 @@ extern "C" fn on_fault(sig: i32, info: *mut libc::siginfo_t, ctx: *mut libc::c_v
         unsafe { (*(ctx as *mut libc::ucontext_t)).uc_mcontext.pc += 4 };
         return on_sigsys(sig, info, ctx);
     }
+    if sig == libc::SIGILL && crate::isa::on_sigill(ctx as *mut libc::ucontext_t) { return; }
     if signal::fault(sig, addr, unsafe { &mut *(std::ptr::addr_of_mut!((*(ctx as *mut libc::ucontext_t)).uc_mcontext.regs) as *mut fast::Regs) }) { return; }
     crate::ipc::stay_if_ending(); // exit() has begun: this thread lives on without its ports
     let mut s = format!("androk: guest crashed: signal {sig} at pc {:#x} (fault address {addr:#x}) lr {:#x} sp {:#x}", m.pc, m.regs[30], m.sp);

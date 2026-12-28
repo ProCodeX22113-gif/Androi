@@ -301,5 +301,27 @@ launchd grew all the time (`wait_for_a_job`). `jetsam.rs` ends idle programs whe
   0-5 on the androk child when `/proc/cpuinfo` has an M5 (everything it spawns inherits it) and logs
   "keeping iOS off the Mongoose-M5 cores". Unit test covers Exynos 990, Snapdragon, M4 and split blocks. Not tested
   on an Exynos 990 phone yet.
-- Still open, waiting for tester logs/ZIPs: Moto G54/G84 Safari endless loading; Moto G54 missing wallpaper/icons
-  (PowerVR); G100 GPU host log. Samsung S20+ black screen may be the Exynos 990 M5 fault above (needs a user to test).
+- Samsung S20+ black screen may be the Exynos 990 M5 fault above (needs a user to test).
+
+## Dec 28: older CPUs, ended starts, the black window
+
+Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Dimensity 7020 and 8400-class Mali-G720.
+
+- **Exit code 132 with iOS 27, and Safari that loads forever on iOS 18** were not pointer authentication: they are
+  instructions these CPUs lack. iOS 27's code for the A20 has LDAPUR and STLUR (FEAT_LRCPC2, ARMv8.4) everywhere; JavaScriptCore
+  uses FJCVTZS (FEAT_JSCVT) and signs the code it makes at run time. All of the owner's phones have them, so it never showed.
+  - `rewrite.rs`: `unscaled_word` and `unscaled_long` write LDAR and STLR instead, one for one or through a room. Only on CPUs
+    without LRCPC2 (`no_unscaled`). An iOS 27 that 0.3 prepared gets this pass at its next start (marker `.androk-prepared-old`).
+  - `isa.rs`: what is left is done in the SIGILL handler (list from iDroid's `kernel/isa_compat.cpp`). The first of each kind
+    is in androk.log: "this CPU lacks 0x… : done in software". Tests compare each with the CPU's own in QEMU.
+  - `tools/newer_isa.py` counts what such CPUs cannot run in a prepared cache; the iOS 27 job runs it with `ANDROK_NOPAC=1`.
+- **Exit code 139 with iOS 18 (Helio G99)**: iOS was closed 8 s after its first start, while the shared cache was prepared; the
+  next start added the slide to its pointers again. `cache.rs::prepare` now changes a copy of each file, which takes the
+  file's place whole, with a journal (`.androk-journal`). A cache that 0.3 spoilt is found out (`BROKEN`) and marked, and the
+  app offers to prepare iOS again.
+- **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
+  logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
+  iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.
+- **Android's gestures** (#9): iOS's window excludes its edges from the back gesture. Android does not let an app have the
+  home gesture at the bottom.
+- Not tested on any of these phones yet. Still open: Moto G54's missing wallpaper and icons (PowerVR).

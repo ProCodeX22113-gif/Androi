@@ -179,6 +179,7 @@ pub fn boot(androk: PathBuf) {
                 .env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
                 Ok(mut c) => {
                     mine = Some(c.id() as i32);
+                    BEFORE.store(FRAMES.load(Relaxed), Relaxed);
                     *CHILD.lock().unwrap() = mine;
                     let err = c.stderr.take();
                     let t = std::thread::spawn(move || if let Some(e) = err { for l in std::io::BufReader::new(e).lines().map_while(Result::ok) { line(&l); } });
@@ -899,6 +900,19 @@ fn network_words(s: &str) -> Option<Vec<u32>> {
 
 /// Frames of iOS that reached the screen, and what draws them, for the line of the "Frame rate" switch.
 pub static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// FRAMES when this iOS started, and when the first after that came.
+static BEFORE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FIRST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Whether iOS has its own screen up. Its first pictures are black with a small logo, a dozen of them, and stay for minutes at
+/// a phone's first start: testers took that for a crash. The Lock Screen moves and is past `few` at once.
+pub fn has_picture() -> bool {
+    let n = FRAMES.load(Relaxed).wrapping_sub(BEFORE.load(Relaxed));
+    let mut first = FIRST.lock().unwrap();
+    if n == 0 { *first = None; return false; }
+    // shortcut: counts pictures, does not look at them; ask the GPU host for their brightness when an iOS stands still at fewer.
+    past(n, first.get_or_insert_with(std::time::Instant::now).elapsed().as_secs())
+}
+fn past(pictures: u32, secs: u64) -> bool { pictures >= 24 || secs >= 240 }
 static DRIVER: Mutex<String> = Mutex::new(String::new());
 /// Whether iOS's screen is in front (not one of the app's own pages).
 pub static IN_FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -992,6 +1006,10 @@ fn watch(path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
+    /// A Mali-G720 stood at 12 black pictures while iOS went on starting.
+    #[test]
+    fn the_boot_logo_is_no_screen() { use super::past; assert!(!past(12, 90) && past(24, 1) && past(12, 240)); }
+
     #[test]
     fn a_program_that_left_its_group_ends_too() {
         let dir = std::env::temp_dir().join(format!("androi-left-{}", std::process::id()));

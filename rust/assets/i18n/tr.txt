@@ -258,3 +258,4 @@ Androi, iPhone 18 Pro’ın iOS 27.3 sistemini çalıştırır. Yaklaşık 14.1 
 Her iOS kendi uygulamalarını ve ayarlarını tutar.
 Uygulama hangi iOS’a gitsin?
 Sileo yalnızca iOS 18’de çalışır
+İlk başlatma birkaç dakika sürer. Androi'yi açık tut.

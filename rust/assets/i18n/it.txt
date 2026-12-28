@@ -258,3 +258,4 @@ Prima ferma iOS
 Ogni iOS mantiene le proprie app e impostazioni.
 Quale iOS riceve l’app?
 Sileo funziona solo in iOS 18
+Il primo avvio richiede qualche minuto. Tieni aperto Androi.

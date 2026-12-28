@@ -258,3 +258,4 @@ Hentikan iOS dulu
 Setiap iOS punya aplikasi dan pengaturannya sendiri.
 Aplikasinya masuk ke iOS mana?
 Sileo hanya berfungsi di iOS 18
+Start pertama butuh beberapa menit. Biarkan Androi terbuka.

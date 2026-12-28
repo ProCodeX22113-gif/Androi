@@ -164,20 +164,56 @@ pub fn x1_long(w: u32, next: &[u32]) -> Option<Vec<u32>> {
     Some(body)
 }
 
+/// LDAPUR and STLUR (ARMv8.4's LRCPC2), which iOS 27's code for the A20 has everywhere and CPUs before the Cortex-A510 and A710
+/// lack: Snapdragon 865, 720G and 6 Gen 3, Helio G99 and more. The stronger LDAR and STLR do the same without an offset.
+fn unscaled(w: u32) -> bool { w & 0x3F20_0C00 == 0x1900_0000 && !matches!((w >> 22 & 3, w >> 30), (2, 3) | (3, 2 | 3)) }
+fn unscaled_word(w: u32) -> Option<u32> {
+    let plain = match w >> 22 & 3 { 0 => 0x089F_FC00, 1 => 0x08DF_FC00, _ => return None };
+    (unscaled(w) && w & 0x1F_F000 == 0).then_some(plain | w & 0xC000_03FF)
+}
+fn unscaled_long(w: u32) -> Option<Vec<u32>> {
+    if !unscaled(w) { return None; }
+    let (size, kind, n, t) = (w & 0xC000_0000, w >> 22 & 3, w >> 5 & 31, w & 31);
+    let off = (w << 11) as i32 >> 23;
+    // add or sub to, from, #off
+    let add = |to: u32, from: u32, off: i32| if off < 0 { 0xD100_0000 } else { 0x9100_0000 } | off.unsigned_abs() << 10 | from << 5 | to;
+    const PUT: u32 = 0xF817_03E0; // stur xT, [sp, #-144]
+    const GET: u32 = 0xF857_03E0;
+    if kind == 0 {
+        // The address goes into its own register for a moment, which leaves the memory alone.
+        if n != 31 && n != t { return Some(vec![add(n, n, off), 0x089F_FC00 | size | n << 5 | t, add(n, n, -off)]); }
+        let a = if t == 16 { 17 } else { 16 };
+        return Some(vec![PUT | a, add(a, n, off), 0x089F_FC00 | size | a << 5 | t, GET | a]);
+    }
+    if t == 31 { return None; }
+    let mut v = vec![add(t, n, off), 0x08DF_FC00 | size | t << 5 | t];
+    if kind != 1 { // sxtb, sxth or sxtw
+        v.push(if kind == 2 { 0x9340_0000 } else { 0x1300_0000 } | ((8u32 << (size >> 30)) - 1) << 10 | t << 5 | t);
+    }
+    Some(v)
+}
+
+/// Whether the CPU lacks LRCPC2. ANDROK_NOPAC as in `pac`.
+pub fn no_unscaled() -> bool { unsafe { libc::getauxval(libc::AT_HWCAP) & 1 << 26 == 0 || nopac() } }
+fn nopac() -> bool { std::env::var_os("ANDROK_NOPAC").is_some_and(|v| !v.is_empty()) }
+
 /// Free addresses near code, for what does not fit in one word.
 pub struct Room { pub at: u64, pub size: u64, pub words: Vec<u32> }
 
 /// Rewrites `arm64e_x1` code that lies at `at`; what takes more than one word goes into a room and back. Err: none is near.
-pub fn x1_code(words: &mut [u32], at: u64, rooms: &mut [Room]) -> Result<usize, String> {
+/// `old`: for a CPU without LRCPC2; where no room is left for those, isa.rs does them.
+pub fn x1_code(words: &mut [u32], at: u64, rooms: &mut [Room], old: bool) -> Result<usize, String> {
     let mut n = 0;
     for i in 0..words.len() {
         let w = words[i];
         if let Some(v) = x1_word(w) { words[i] = v; n += 1; continue; }
-        let Some(body) = x1_long(w, &words[i + 1..]) else { continue };
+        let far = if old { if let Some(v) = unscaled_word(w) { words[i] = v; n += 1; continue; } unscaled_long(w) } else { None };
+        let can = far.is_some();
+        let Some(body) = far.or_else(|| x1_long(w, &words[i + 1..])) else { continue };
         let pc = at + i as u64 * 4;
         let to = |r: &Room| (r.at + r.words.len() as u64 * 4).wrapping_sub(pc) as i64;
         let need = (body.len() as u64 + 1) * 4;
-        let room = rooms.iter_mut().find(|r| r.words.len() as u64 * 4 + need <= r.size && to(r).abs() < (1 << 27) - 64).ok_or(format!("no room near {pc:#x}"))?;
+        let room = match rooms.iter_mut().find(|r| r.words.len() as u64 * 4 + need <= r.size && to(r).abs() < (1 << 27) - 64) { Some(r) => r, None if can => continue, None => return Err(format!("no room near {pc:#x}")) };
         let there = to(room);
         let back = 4 - (there + body.len() as i64 * 4);
         room.words.extend(body);
@@ -189,7 +225,10 @@ pub fn x1_code(words: &mut [u32], at: u64, rooms: &mut [Room]) -> Result<usize, 
 }
 
 /// HWCAP_PACA: the CPU knows the ARMv8.3 instructions. ANDROK_NOPAC (the CI's): as a phone whose CPU does not.
-pub fn pac() -> bool { unsafe { libc::getauxval(libc::AT_HWCAP) & 1 << 30 != 0 && std::env::var_os("ANDROK_NOPAC").is_none_or(|v| v.is_empty()) } }
+pub fn pac() -> bool {
+    static PAC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PAC.get_or_init(|| unsafe { libc::getauxval(libc::AT_HWCAP) } & 1 << 30 != 0 && !nopac())
+}
 
 /// Stands in the header's `reserved` word of a program whose code the importer rewrote in its file (the app's
 /// ipa.rs). It is mapped as it lies on the disk then, and only the pages it runs are read, as on an iPhone.
@@ -268,9 +307,9 @@ mod tests {
         // A branch into the room and back to the next word.
         let mut code = [NOP, 0xDAC0_1820, 0xD65F_0FFF]; // ctz x0, x1
         let mut rooms = [Room { at: 0x1_0000, size: 12, words: vec![] }];
-        assert_eq!(x1_code(&mut code, 0x2_0000, &mut rooms), Ok(1));
+        assert_eq!(x1_code(&mut code, 0x2_0000, &mut rooms, false), Ok(1));
         assert_eq!((code[1], &rooms[0].words[..]), (0x17FF_BFFF, &[0xDAC0_0020, 0xDAC0_1000, 0x1400_4000][..]));
-        assert!(x1_code(&mut [0xDAC0_1820], 0x2_0000, &mut rooms).is_err());
+        assert!(x1_code(&mut [0xDAC0_1820], 0x2_0000, &mut rooms, false).is_err());
     }
 
     /// ANDROK_CACHE_27: a part of iOS 27's cache with code. What does not fit in one word must fit in the gaps around it.
@@ -284,7 +323,7 @@ mod tests {
         let mut words: Vec<u32> = b[off..off + size as usize].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         let mut rooms = [Room { at: addr - 0x28_0000, size: 0x28_0000, words: vec![] }, Room { at: addr + size + 0x4_0000, size: 0x28_0000, words: vec![] }];
         let t = std::time::Instant::now();
-        let n = x1_code(&mut words, addr, &mut rooms).unwrap();
+        let n = x1_code(&mut words, addr, &mut rooms, true).unwrap();
         println!("{n} of {} words in {:?}; rooms: {:?} KB", words.len(), t.elapsed(), rooms.each_ref().map(|r| r.words.len() * 4 / 1024));
         assert!(words.iter().all(|&w| x1_word(w).is_none()));
     }
@@ -339,6 +378,58 @@ mod tests {
                     if r != d { assert_eq!(out[i + 2], was, "{w:#x} changes x{r}"); }
                 }
             } } }
+        }
+    }
+
+    /// Runs what stands in for LDAPUR and STLUR, with each way that the registers can be the same, on memory around the address.
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn what_stands_in_for_unscaled_loads_and_stores() {
+        let mut code: Vec<u32> = vec![];
+        let mut tests = vec![];
+        for size in 0..4u32 { for kind in 0..4u32 { for off in [-256i32, -8, 0, 8, 56, 248] { for (t, n) in [(0u32, 1u32), (1, 1), (16, 1), (1, 16), (31, 1)] {
+            let w = 0x1900_0000 | size << 30 | kind << 22 | (off as u32 & 0x1FF) << 12 | n << 5 | t;
+            if matches!((kind, size), (2, 3) | (3, 2 | 3)) { assert_eq!((unscaled_word(w), unscaled_long(w)), (None, None)); continue; }
+            let Some(body) = unscaled_word(w).map(|w| vec![w]).or_else(|| unscaled_long(w)) else { assert!(t == 31 && kind != 0); continue };
+            // x0: the address, x1: the value, x2: where the registers go
+            let start = code.len();
+            code.extend([0xAA00_03E4, 0xAA01_03E5, 0xD280_0000 | 100 << 5, 0xD280_0000 | 101 << 5 | 1, 0xD280_0000 | 116 << 5 | 16, 0xD280_0000 | 117 << 5 | 17]);
+            if t != 31 { code.push(0xAA05_03E0 | t); }
+            code.push(0xAA04_03E0 | n);
+            code.extend(body);
+            for (i, r) in [0u32, 1, 16, 17].into_iter().enumerate() { code.push(0xF900_0040 | (i as u32) << 10 | r); }
+            code.push(RET);
+            tests.push((size, kind, off, t, n, start));
+        } } } }
+        let len = code.len() * 4;
+        let page = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u32, code.len());
+            crate::run::clear_cache(page as u64, len as u64);
+            assert_eq!(libc::mprotect(page, len, libc::PROT_READ | libc::PROT_EXEC), 0);
+        }
+        for (size, kind, off, t, n, start) in tests {
+            let f: extern "C" fn(u64, u64, *mut u64) = unsafe { std::mem::transmute(page as usize + start * 4) };
+            let fill = 0x8182_8384_F5F6_F7F8u64;
+            let mut mem = [fill; 80];
+            let at = mem.as_mut_ptr() as u64 + 40 * 8;
+            let mut regs = [0u64; 4];
+            f(at, 0x1122_3344_5566_7788, regs.as_mut_ptr());
+            let bits = 8 << size;
+            let mask = u64::MAX >> (64 - bits);
+            let slot = (40 + off / 8) as usize;
+            let held = if t == 31 { 0 } else if t == n { at } else { 0x1122_3344_5566_7788 };
+            let mut want = [100u64, 101, 116, 117];
+            let place = |r: u32| [0u32, 1, 16, 17].iter().position(|x| *x == r);
+            if let Some(p) = place(t) { want[p] = held; }
+            want[place(n).unwrap()] = at;
+            let mut memory = [fill; 80];
+            if kind == 0 { memory[slot] = fill & !mask | held & mask; } else {
+                let v = fill & mask;
+                let s = ((v << (64 - bits)) as i64 >> (64 - bits)) as u64;
+                if let Some(p) = place(t) { want[p] = match kind { 1 => v, 2 => s, _ => s as u32 as u64 }; }
+            }
+            assert_eq!((regs, mem), (want, memory), "size {size}, kind {kind}, offset {off}, t {t}, n {n}");
         }
     }
 

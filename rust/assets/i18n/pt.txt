@@ -258,3 +258,4 @@ Pare o iOS primeiro
 Cada iOS mantém seus próprios apps e ajustes.
 Qual iOS recebe o app?
 O Sileo só funciona no iOS 18
+A primeira inicialização leva alguns minutos. Mantenha o Androi aberto.

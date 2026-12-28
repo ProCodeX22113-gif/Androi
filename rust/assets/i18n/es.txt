@@ -258,3 +258,4 @@ Primero detén iOS
 Cada iOS conserva sus propias apps y ajustes.
 ¿Qué iOS recibe la app?
 Sileo solo funciona en iOS 18
+El primer inicio tarda unos minutos. Mantén Androi abierto.

@@ -52,6 +52,9 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
         getWindow().setFormat(PixelFormat.RGBX_8888);
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, IosActivity::home);
         hideBars();
+        // iOS's own gestures begin at the edges: Android leaves them to the app where it may.
+        if (Build.VERSION.SDK_INT >= 29) getWindow().getDecorView().addOnLayoutChangeListener((v, l, t, r, bottom, a, c, d, e) ->
+                v.setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, 0, r - l, bottom - t))));
     }
 
     @Override

@@ -31,6 +31,8 @@ mod names;
 mod path;
 mod attrlist;
 mod fsevents;
+#[cfg(target_arch = "aarch64")]
+mod isa;
 mod rewrite;
 #[cfg(target_arch = "aarch64")]
 mod run;

@@ -1503,6 +1503,7 @@ impl Ui {
             let (l, r) = (sx.max((w - bw) / 2.0), (sx + seg).min((w + bw) / 2.0));
             if r > l { d.rect(Layer::Scene, l, by, r - l, 4.0, 2.0, rgba(INK, 0.85 * told)); }
             let _ = &lines;
+            if t > 25.0 && phase == Phase::Booting { d.text_center(Layer::Scene, w / 2.0, by + 24.0, 13.0, FontW::Medium, rgba(INK, 0.6 * ((t - 25.0) / 0.6).min(1.0)), "The first start takes a few minutes. Keep Androi open."); }
             return;
         }
         // The end: androk's output in a card, and the way back.

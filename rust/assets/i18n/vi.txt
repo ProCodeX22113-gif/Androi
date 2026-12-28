@@ -258,3 +258,4 @@ Hãy dừng iOS trước
 Mỗi iOS giữ ứng dụng và cài đặt riêng.
 Cài ứng dụng vào iOS nào?
 Sileo chỉ chạy trên iOS 18
+Lần khởi động đầu tiên mất vài phút. Hãy để Androi mở.

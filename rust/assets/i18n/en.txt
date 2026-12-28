@@ -258,3 +258,4 @@ Stop iOS first
 Each iOS keeps its own apps and settings.
 Which iOS gets the app?
 Sileo works in iOS 18 only
+The first start takes a few minutes. Keep Androi open.
