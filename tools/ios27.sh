@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: the GPU runtime of iDroid 4f4802b1 (wide colour per pipeline, lighter passes); before: a CPU of ARMv8.2, whole words only
+# Last round: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
@@ -58,9 +58,21 @@ export ANDROK_NOPAC=1
 run tzinit-old 900 /usr/libexec/tzinit
 python3 -c "import numpy" 2>/dev/null || python3 -m pip install -q --break-system-packages numpy
 python3 tools/newer_isa.py iosroot/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld | tee logs27/isa.txt
+# Sileo, ElleKit and the test's tweak, as in build.yml's ui-tweaks.
+command -v ld64.lld ld64.lld-18 >/dev/null || ls /usr/lib/llvm-*/bin/ld64.lld >/dev/null 2>&1 || sudo apt-get install -y -q clang lld llvm > /dev/null
+if [ ! -e iosroot/private/var/db/androi-sileo ]; then
+  (time timeout 900 rust/target/release/androi-ipa sileo sileo-parts iosroot androk/target/release/androk) > logs27/sileo-setup.txt 2>&1; echo "sileo set-up: exit $?"
+  tail -n 60 logs27/sileo-setup.txt | cut -c1-240
+fi
+(tools/testtweak/build.sh && cp tools/testtweak/out/AndroiTest.{dylib,plist} iosroot/private/var/jb/usr/lib/TweakInject/) 2>&1 | tail -5
+rm -f iosroot/private/var/mobile/.eksafemode iosroot/private/var/jb/var/mobile/.eksafemode iosroot/private/var/jb/usr/lib/ellekit/.safemode
+run dpkg 120 /var/jb/usr/bin/dpkg -l
+run uicache 60 /var/jb/usr/bin/dash -c 'echo hello; ls /var/jb/Applications'
+export ANDROI_TWEAKS=1
 # iOS on the GPU's path (lavapipe), with pictures of the screen.
 GPU_HOST=tools/gpu-linux/out/gpu-host timeout 1700 python3 tools/ios27_boot.py androk/target/release/androk iosroot logs27 600 | tee logs27/watch.txt
 pkill -KILL androk; pkill -KILL gpu-host
 rm -f logs27/*.sock; ls -la logs27
+echo '== tweaks'; grep -a -o 'androi-tweak: .*' logs27/boot1.log | sort | uniq -c | head -40; grep -a 'tweaks go into' logs27/boot1.log | cut -d: -f2- | sort | uniq -c; ls -la iosroot/private/var/mobile/.eksafemode 2>/dev/null
 gzip -f logs27/*.log
 exit 0

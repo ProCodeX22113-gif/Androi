@@ -11,7 +11,7 @@ import time
 os.environ.setdefault("ANDROI_SCREEN", "804x1748@2 island")  # this round: two pixels a point
 os.environ.setdefault("ANDROI_HZ", "120")  # as a phone that can
 os.environ.setdefault("ANDROK_DUMP_FOR", "SpringBoard.app:120,backboardd:120,PosterBoard.app:120")
-os.environ.setdefault("ANDROK_OSLOG_FOR", "SpringBoard.app/SpringBoard,PosterBoard.app,MercuryPosterExtension,CollectionsPoster,Preferences.app,MobileSafari.app/MobileSafari,Camera.app/Camera,+cameracaptured,mobileassetd,MobileAssetBrain,cryptexd,STExtractionService,Photos.app,AppStore.app,MobileNotes.app")
+os.environ.setdefault("ANDROK_OSLOG_FOR", "SpringBoard.app/SpringBoard,Sileo,PosterBoard.app,MercuryPosterExtension,CollectionsPoster,Preferences.app,MobileSafari.app/MobileSafari,Camera.app/Camera,+cameracaptured,mobileassetd,MobileAssetBrain,cryptexd,STExtractionService,Photos.app,AppStore.app,MobileNotes.app")
 os.environ.setdefault("ANDROK_TRACE_FOR", "")
 import subprocess
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "av"])  # the test cameras
@@ -93,6 +93,10 @@ if p.poll() is None:
     ui.step(screen, p, "maps-cancel", 293, 454, quiet=5, limit=15)
     ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)  # the imported app
+    if os.environ.get("ANDROI_TWEAKS") == "1":
+        for name, x in (("sileo", 64), ("sileo2", 159)):  # one of them is Sileo, the other the imported app
+            ui.step(screen, p, name, x, 530, quiet=8, limit=60)
+            ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     watch(end)
 ui.stop(p)
 # What iOS 27 has for depth in wallpapers: its feature switches, and the models that are on the system image.
