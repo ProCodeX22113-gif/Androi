@@ -3,6 +3,8 @@ package com.androi;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import java.util.Arrays;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -109,14 +111,14 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
 
     @Override public void surfaceCreated(SurfaceHolder h) { }
     @Override public void surfaceRedrawNeeded(SurfaceHolder h) { }
-    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { width = Math.max(w, 1); height = Math.max(ht, 1); window(h.getSurface(), width, height); }
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { width = Math.max(w, 1); height = Math.max(ht, 1); window(h.getSurface(), width, height); applyEdgeExclusion(getWindow().getDecorView()); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { if (now == null || now == this) window(null, 0, 0); }
 
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         // Back from a question of Android's: hide the bars again after a moment.
-        if (focus) getWindow().getDecorView().postDelayed(rehide, 2000);
+        if (focus) getWindow().getDecorView().postDelayed(rehide, 500);
     }
 
     /** iOS fills the whole screen; an edge swipe shows the bars for a moment. */
@@ -124,6 +126,7 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
     private void hideBars() {
         View decor = getWindow().getDecorView();
         decor.removeCallbacks(rehide);
+        applyEdgeExclusion(decor);
         WindowManager.LayoutParams a = getWindow().getAttributes();
         a.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -137,5 +140,17 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | (keepNav ? 0 : View.SYSTEM_UI_FLAG_HIDE_NAVIGATION));
         }
+    }
+
+    /** Exclude both side edges (24 dp strip) so iOS swipe-back reaches the guest instead of Android Back. */
+    private void applyEdgeExclusion(View decor) {
+        if (Build.VERSION.SDK_INT < 29 || decor == null) return;
+        int w = decor.getWidth() > 0 ? decor.getWidth() : width;
+        int h = decor.getHeight() > 0 ? decor.getHeight() : height;
+        if (w <= 1 || h <= 1) return;
+        int strip = Math.max(1, Math.round(24f * getResources().getDisplayMetrics().density));
+        decor.setSystemGestureExclusionRects(Arrays.asList(
+                new Rect(0, 0, strip, h),
+                new Rect(w - strip, 0, w, h)));
     }
 }
