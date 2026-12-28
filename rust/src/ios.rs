@@ -150,6 +150,8 @@ pub fn boot(androk: PathBuf) {
             CPU_NOTICE.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if gpu.is_some() { let androk = androk.clone(); std::thread::spawn(move || keep_gpu(&androk)); }
+        let poor = gpu.is_some() && DRIVER.lock().unwrap().starts_with("PanVK");
+        if poor && icons(&root).is_err() { line("icons: not drawn anew"); }
         let runs: [Vec<String>; 2] = [
             vec!["--log".into(), log.to_string_lossy().into(), "--selftest".into()],
             vec!["--root".into(), root.to_string_lossy().into(), "--log".into(), log.to_string_lossy().into(), "/sbin/launchd".into()],
@@ -176,7 +178,7 @@ pub fn boot(androk: PathBuf) {
             }
             code = match cmd.args(&args).env("ANDROK_TRACE_FOR", "").env("ANDROK_OSLOG_FOR", "").env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12").env("ANDROI_HZ", rate().to_string()).env("ANDROI_SMOOTH", smooth().to_string()).env("ANDROI_PANEL", &panel).env("ANDROI_AUDIO", &audio).env("ANDROI_HAPTIC", &haptic).env("ANDROI_BATTERY", &battery).env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
                 .env("ANDROI_SYSTEM_ENV", [if gpu.is_some() { GPU_ENV } else { "" }, if build(&root) == "22H124" { "" } else { ENV_27 }].join(";"))
-                .env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
+                .env("ANDROI_CPU_ICONS", if poor { "1" } else { "" }).env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
                 Ok(mut c) => {
                     mine = Some(c.id() as i32);
                     BEFORE.store(FRAMES.load(Relaxed), Relaxed);
@@ -606,6 +608,18 @@ fn screen_changed(root: &std::path::Path, screen: &str, plain: bool) -> std::io:
     }
     std::fs::create_dir_all(mark.parent().unwrap())?;
     std::fs::write(mark, now)
+}
+
+/// iOS draws an icon once and keeps it. With PanVK on a Mali-G57 the first iOS had Settings without icons, start after start; iDroid's
+/// GPU host made such ones too (its IconCache.java). There iOS's icon service draws on the CPU (ANDROI_CPU_ICONS), and what it kept
+/// before goes, once.
+fn icons(root: &std::path::Path) -> std::io::Result<()> {
+    let mark = root.join("private/var/db/.androi-icons");
+    if mark.exists() { return Ok(()); }
+    let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache");
+    match std::fs::remove_dir_all(kept) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e), _ => {} }
+    std::fs::create_dir_all(mark.parent().unwrap())?;
+    std::fs::write(mark, "")
 }
 
 /// GPU driver mode (Settings): 0 Auto, 1 System, 2 Turnip (bundled), 3 Imported, 4 PanVK (bundled).
@@ -1131,6 +1145,20 @@ mod tests {
         std::fs::write(&kept, "").unwrap();
         super::screen_changed(&root, "786x1704@2 island", false).unwrap();
         assert!(kept.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn kept_icons_go_once() {
+        let root = std::env::temp_dir().join(format!("androi-icons-{}", std::process::id()));
+        let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache");
+        super::icons(&root).unwrap(); // an iOS that has drawn none
+        std::fs::remove_dir_all(&root).unwrap();
+        for left in [false, true] {
+            std::fs::create_dir_all(kept.join("3C3B")).unwrap();
+            super::icons(&root).unwrap();
+            assert_eq!(kept.exists(), left);
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -129,6 +129,8 @@ fn main() {
             let name = &e[..=e.find('=').unwrap()];
             if !env.iter().any(|v: &String| v.starts_with(name)) { env.push(e.to_string()); }
         }
+        // iOS keeps the icons this one draws for good, the bad ones of a poor GPU driver too (rust/src/ios.rs, `icons`).
+        if std::env::var("ANDROI_CPU_ICONS").is_ok_and(|v| v == "1") && rest.first().is_some_and(|p| p.ends_with("/iconservicesagent")) { std::env::remove_var("ANDROI_GPU"); }
         // Ask the GPU host for its device now, outside the kernel lock (IOKit asks under it).
         let _ = gpu::present();
         let r = run::run(run::Options { root: root.into(), trace, log, argv: rest, argv0, env, shm, task, kind });
