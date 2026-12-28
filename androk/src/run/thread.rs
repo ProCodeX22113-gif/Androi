@@ -339,7 +339,8 @@ pub fn nice_reset(program: &str, kind: u32) {
 /// threads stood in line for a CPU and the screen got half its frames. Last in the line was not enough.
 fn aside(program: &str) -> bool {
     let name = program.rsplit('/').next().unwrap_or("");
-    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent") || program.contains(".appex/") && name.contains("Widget")
+    // The last two unpack Siri's downloads and build its suggestions: 90 % of a CPU each on a Galaxy A36.
+    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent" | "STExtractionService" | "IntelligencePlatformComputeService") || program.contains(".appex/") && name.contains("Widget")
 }
 /// Each core's top speed.
 fn speeds() -> &'static [Option<u32>] {
@@ -744,7 +745,7 @@ mod tests {
     }
     #[test]
     fn the_slow_cores_are_for_work_nobody_waits_for() {
-        for (p, is) in [("/System/Library/CoreServices/iconservicesagent", true), ("/private/var/x/Stocks.app/PlugIns/StocksWidget.appex/StocksWidget", true),
+        for (p, is) in [("/System/Library/CoreServices/iconservicesagent", true), ("/x/STExtractionService.xpc/STExtractionService", true), ("/private/var/x/Stocks.app/PlugIns/StocksWidget.appex/StocksWidget", true),
             ("/System/Library/CoreServices/SpringBoard.app/SpringBoard", false), ("/x/WebContentExtension.appex/com.apple.WebKit.WebContent", false)] {
             assert_eq!(super::aside(p), is, "{p}");
         }

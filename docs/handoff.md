@@ -348,6 +348,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   187 to 222 of 240 pictures were late, 20 to 55 a second. iOS 27 gets 60 Hz at most there (`fastest`). iDroid's patches of 28 December that let
   drivers keep read-only shader data in the constant cache (measured by it on an Adreno 840 only) and its drawless resolve are in. The kept
   shaders were made anew only with a new `gpu-host`; a new `libreims_vgpu.so` does it too now. None of it is measured on a phone yet.
+  The GPU was not what held it back (build b89bd30): it was over 60 % busy in one second of the whole log, a picture took 3 to 13 ms. iOS used 520
+  to 660 % of the 800 % CPU, and backboardd's threads waited 850 to 1150 ms a second for one. After that build came `unpin`, the call ring and the
+  60 Hz limit; Siri's unpacker and suggestions are kept to the slow cores too (`aside`).
 - **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
   once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
 - **Issue 14 (Poco X3 Pro, iOS 27.3 in 0.3, exit 139 at 0x1800c02d8)**: as the G99's spoilt cache above, or the ARMv8.4 instructions; 0.4 has fixes
