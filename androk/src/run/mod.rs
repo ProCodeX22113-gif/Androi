@@ -527,6 +527,7 @@ pub fn run(o: Options) -> Result<(), String> {
     crate::rewrite::BRK.store(std::env::var_os("ANDROK_BRK").is_some(), std::sync::atomic::Ordering::Relaxed);
     let pac = pac_off();
     log(&format!("androk {}: {} (LSE {lse}, PAC {pac}) at {:.2} s", env!("CARGO_PKG_VERSION"), o.argv.join(" "), crate::ipc::monotonic().as_secs_f64()));
+    if o.argv[0].ends_with("/com.apple.WebKit.GPU") { crate::iosurface::TELLS.store(true, std::sync::atomic::Ordering::Relaxed); }
     if o.argv[0].contains("/containers/Bundle/Application/") {
         if let Ok(p) = fs.host(o.argv[0].as_bytes(), true) {
             let own = std::fs::File::open(&p).and_then(|f| crate::codesign::Mapped::new(&f, false)).ok().and_then(|f| crate::codesign::parse(&f)).unwrap_or_default();
