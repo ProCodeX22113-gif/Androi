@@ -48,14 +48,14 @@ pub const RGSE: u32 = 0x52475345; // 'RGSE': a shared event's port, a kernel obj
 const IOGPU_DEVICE: u32 = 1;
 const SEL_DOORBELL: u32 = 0;
 const SEL_FEATURES: u32 = 3;
-const SEL_TAKE_ANSWERS: u32 = 7;
+const SEL_SUBMIT_BATCH: u32 = 5;
 const SEL_SURFACE_RETIRE: u32 = 9;
-const SEL_POOL_TAKE: u32 = 16;
 const SEL_SUBMIT: u32 = 0x105;
 const SEL_OPEN_CONTEXT: u32 = 0x100;
 const SEL_FREE: u32 = 0x102;
 const SEL_WAIT_COMPLETIONS: u32 = 0x107;
 const SEL_SURFACE_BLOCK: u32 = 0x109;
+const SEL_SURFACE_WRITES: u32 = 0x10c;
 
 pub const UNSUPPORTED: i32 = 0xE00002C7u32 as i32;
 const BAD_ARGUMENT: i32 = 0xE00002C2u32 as i32;
@@ -264,11 +264,13 @@ fn calls(d: &Device) -> Result<std::sync::MutexGuard<'static, Calls>, i32> {
     Ok(c)
 }
 
-/// Whether the call may take long: it goes over a socket of its own, so that others do not wait for it.
-fn is_long(sel: u32, struct_in: &[u8]) -> bool {
-    matches!(sel, SEL_WAIT_COMPLETIONS | SEL_TAKE_ANSWERS | SEL_SURFACE_BLOCK | SEL_POOL_TAKE)
-        // The commands that make libraries and pipelines.
-        || sel == SEL_SUBMIT && struct_in.first_chunk().is_some_and(|b| matches!(u32::from_le_bytes(*b), 524..=526 | 530 | 531 | 558 | 569))
+/// Whether the host answers the call at once, whatever the GPU does: only such a call may use the ring, where all others of
+/// the process wait for its answer. A block's release is answered once the frames that use it are done, and room for a new
+/// one may wait for that; such a frame can wait for the display's signal, which waits behind the ring: iOS stood still for good.
+fn is_quick(sel: u32, struct_in: &[u8]) -> bool {
+    matches!(sel, SEL_DOORBELL | SEL_FEATURES | SEL_SUBMIT_BATCH | SEL_SURFACE_RETIRE | SEL_SURFACE_WRITES)
+        // All but the commands that make libraries and pipelines.
+        || sel == SEL_SUBMIT && !struct_in.first_chunk().is_some_and(|b| matches!(u32::from_le_bytes(*b), 524..=526 | 530 | 531 | 558 | 569))
 }
 
 /// A call through the ring. Ok(None): there is no ring.
@@ -455,8 +457,7 @@ pub fn method(t: u32, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u
     }
     #[cfg(target_arch = "aarch64")]
     if sel == SEL_WAIT_COMPLETIONS { crate::run::thread::hears_the_gpu(); }
-    let long = is_long(sel, struct_in);
-    let (rp, generation) = match if long { None } else { through_ring(d, sel, inp, struct_in, struct_out_max, out.len())? } {
+    let (rp, generation) = match if is_quick(sel, struct_in) { through_ring(d, sel, inp, struct_in, struct_out_max, out.len())? } else { None } {
         Some(r) => r,
         None => {
             if sel != SEL_WAIT_COMPLETIONS { catch_up(); }
@@ -497,6 +498,14 @@ pub fn method(t: u32, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u
 
 #[cfg(test)]
 mod tests {
+    /// What waits for the GPU's work must not hold the ring that the display's signals go behind.
+    #[test]
+    fn a_call_that_waits_for_the_gpu_stays_off_the_ring() {
+        for sel in [super::SEL_FREE, 0x101 /* alloc */, super::SEL_WAIT_COMPLETIONS, super::SEL_SURFACE_BLOCK] { assert!(!super::is_quick(sel, &[])); }
+        assert!(!super::is_quick(super::SEL_SUBMIT, &525u32.to_le_bytes())); // makes a pipeline
+        assert!(super::is_quick(super::SEL_SUBMIT, &514u32.to_le_bytes()) && super::is_quick(super::SEL_DOORBELL, &[]));
+    }
+
     #[test]
     fn wire_sizes_match_gpu_link_h() {
         assert_eq!(super::request(4, 0, 0, 3, 0, 3, 0, 0, &[]).len(), 48 + 16 * 8);

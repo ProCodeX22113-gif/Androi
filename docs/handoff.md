@@ -336,11 +336,11 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - **Sileo on iOS 27.3**: opens in CI (run 52338393465, no crash). Apps of packages go into installd's containers (`shelve()` in
   `rust/guest/lsrebuild.c`). launchd refused the packages' daemons with 147 until launchctl had `com.apple.private.xpc.launchd.system-job-bootstrap`,
   which androk adds (`codesign.rs`, `LOADS_JOBS`). Not tried on a phone yet.
-- **Open: the Lock Screen can stand still for good** (iOS 27 run 52344157473, 1 of about 5 with the host of 28 December; perhaps the G99's freeze).
-  SpringBoard's main thread waits for backboardd, whose drawing thread waits in the GPU driver's `rgfxTakeSlot` (a `ulock` of 1 s, again and
-  again): all its command buffers count as in flight, but the host has nothing left to do. So a committed buffer was never posted
-  (`_order`, `_presentsOwed` in `RgfxCommandObjects.mm`) or its slot is lost. The run also had `command-buffers-failed-internal 1`, as the G99's log has;
-  but so do two healthy runs of iOS 18 with little memory, so that is probably not the cause. Our built driver is of 24 December and lacks 22 patches to it: build it first (gpu-bundle.yml, no Mac was free).
+- **Fixed, a deadlock of our own: iOS stood still for good** (iOS 27 run 52344157473, 1 of 2 runs of that commit). Since 1a1e597 all of a process's quick
+  calls to the GPU host take turns on one ring, and `Free` (0x102) and `Alloc` (0x101) were among them. The host answers a block's release only once the
+  frames that use it are done; backboardd's next frame waited for the display's signal, and `gpu::swap` waited behind the ring for its turn to give it.
+  Now only calls that never wait for the GPU use the ring (`is_quick` in `gpu.rs`). iDroid's `is_long_blocking_call` leaves `Free` on its ring too.
+  The testers' logs are of builds before the ring: the G99's freeze is something else.
   `gpu-host1.log` in ios27-logs is an old one from the cache, `gpu-host1.log.gz` is the run's.
 - **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
   once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
