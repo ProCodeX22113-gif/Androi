@@ -58,6 +58,7 @@ pub async fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_
         .await
         .ok()?;
     log::info!("GPU: {:?}", adapter.get_info());
+    let _ = ios::GPU_NAME.set(adapter.get_info().name);
     let desc = wgpu::DeviceDescriptor {
         label: Some("androi"),
         required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
