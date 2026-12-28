@@ -543,7 +543,10 @@ pub fn cpu_chosen() -> bool { std::fs::read_to_string(crate::data_dir().join("re
 pub fn choose_cpu(cpu: bool) { let _ = std::fs::write(crate::data_dir().join("renderer"), if cpu { "cpu" } else { "gpu" }); }
 
 /// iOS's refreshes a second (Settings, file data/refresh): the XR's own 60 unless chosen.
-pub fn refresh() -> u32 { std::fs::read_to_string(crate::data_dir().join("refresh")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| REFRESH.contains(h)).unwrap_or(60) }
+pub fn refresh() -> u32 { chosen_refresh().min(fastest(GPU_NAME.get().map_or("", |n| n), firmware::current().island)) }
+/// The highest rate offered. An Adreno 710 takes 7 to 11 ms for a picture of iOS 27: of 240 at 120 Hz, 187 to 222 came too late.
+pub fn fastest(gpu: &str, ios27: bool) -> u32 { if ios27 && gpu.ends_with(" 710") { 60 } else { 120 } }
+fn chosen_refresh() -> u32 { std::fs::read_to_string(crate::data_dir().join("refresh")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| REFRESH.contains(h)).unwrap_or(60) }
 /// What iOS is told: 60 at most on a GPU that only PanVK's small floor takes. The first, a Mali-G57 with 120 chosen, drew 28 to 47
 /// a second, three of four too late for their refresh. After iDroid's Gpu.java.
 pub fn rate() -> u32 { let hz = refresh(); if *DRIVER.lock().unwrap() == SMALL { hz.min(60) } else { hz } }
@@ -685,6 +688,8 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         b.hash(&mut h);
+        // The shaders are the library's work: a new one makes them anew.
+        std::fs::read(exe.with_file_name("libreims_vgpu.so")).unwrap_or_default().hash(&mut h);
         format!("{:016x}-{}", h.finish(), b.len())
     }).unwrap_or_default();
     let log = std::fs::File::options().create(true).append(true).open(crate::data_dir().join("gpu-host.log")).ok()?;
@@ -1088,6 +1093,7 @@ mod tests {
         assert_eq!((w.len(), &w[..5], w[9], w[10]), (18, &[u32::from_le_bytes(*b"IDNT"), 5, 1, u32::from_le_bytes([10, 20, 30, 40]), 29][..], 14, u32::from_le_bytes(*b"by.U")));
         assert_eq!(super::network_words("0 0 0.0.0.0/0 0.0.0.0 0 0 0 ").unwrap()[1], 0);
         assert_eq!(super::network_words(""), None);
+        assert_eq!((super::fastest("Adreno (TM) 710", true), super::fastest("Adreno (TM) 710", false), super::fastest("Adreno (TM) 825", true)), (60, 120, 120));
         assert_eq!((super::turnip_env("Adreno (TM) 710"), super::turnip_env("Adreno (TM) 825"), super::turnip_env("")), ("TU_DEBUG=sysmem,noubwc", "TU_DEBUG=noubwc", "TU_DEBUG=noubwc"));
         assert_eq!((super::meter_line(60, 1004, "Turnip"), super::meter_line(0, 1000, "")), ("60 FPS · Turnip".into(), "Still · CPU".into()));
         assert_eq!((super::short_name("the phone's driver, Vulkan 1.3 adapter"), super::short_name("driver Turnip v26")), ("System".into(), "Turnip v26".into()));

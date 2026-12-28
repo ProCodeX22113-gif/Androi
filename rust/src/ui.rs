@@ -1703,7 +1703,7 @@ impl Ui {
     fn display_rows(&self) -> Vec<Row> {
         let hz = crate::ios::refresh();
         let language = match crate::i18n::chosen() { Some(l) => LANGS[l].name.into(), None => format!("{} · {}", tr("Auto"), LANGS[crate::i18n::system()].name) };
-        let mut rows = vec![Row::Value("languages", "Language", language, Action::Language), Row::Choice("gauge", "Refresh rate", crate::ios::REFRESH.iter().map(|&h| (h.to_string(), h == hz, Action::Refresh(h))).collect())];
+        let mut rows = vec![Row::Value("languages", "Language", language, Action::Language), Row::Choice("gauge", "Refresh rate", crate::ios::REFRESH.iter().filter(|&&h| h <= crate::ios::fastest(crate::ios::GPU_NAME.get().map_or("", |n| n), firmware::current().island)).map(|&h| (h.to_string(), h == hz, Action::Refresh(h))).collect())];
         for (ic, p) in [("smartphone", Pick::Size), ("monitor-smartphone", Pick::Quality), ("info", Pick::Island)] {
             if p == Pick::Island && firmware::current().island { continue; } // always on, as on that iPhone
             rows.push(Row::Value(ic, p.title(), p.value(), Action::Pick(p)));

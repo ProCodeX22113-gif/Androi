@@ -20,7 +20,7 @@ Upstream-Status: Pending
  2 files changed, 25 insertions(+), 1 deletion(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index 1f7ac371cb52dc8bb21c520663bd1a7b966f6ceb..51fc5bcdf65bf1c996a7d4682035bff7408570a7 100644
+index 6358592c45a00692fd1b27980162b4a242f34bc5..924f4da8028eef747e94d094f0689d11c9aa3370 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -1942,6 +1942,11 @@ unsafe fn query(
@@ -59,15 +59,15 @@ index 1f7ac371cb52dc8bb21c520663bd1a7b966f6ceb..51fc5bcdf65bf1c996a7d4682035bff7
 +    assert!(!turnip_misses_writes(vk::DriverId::MESA_LLVMPIPE, b"llvmpipe"));
 +}
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index 0043d530c4c9cce444d78f2e888492f77833940a..508f2f3a3d68cd3b18ab2af3106f7ebc58419999 100644
+index 508f2f3a3d68cd3b18ab2af3106f7ebc58419999..f45e395c9cba0082271c0300f4af7217982372f0 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 648;
  /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
  /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
  /// keeps no history.
--pub const RUNTIME_VERSION: u32 = 2718;
-+pub const RUNTIME_VERSION: u32 = 2719;
+-pub const RUNTIME_VERSION: u32 = 2719;
++pub const RUNTIME_VERSION: u32 = 2720;
  
  /// Writes a digest as lowercase hex.
  pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {

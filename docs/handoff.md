@@ -340,8 +340,12 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   calls to the GPU host take turns on one ring, and `Free` (0x102) and `Alloc` (0x101) were among them. The host answers a block's release only once the
   frames that use it are done; backboardd's next frame waited for the display's signal, and `gpu::swap` waited behind the ring for its turn to give it.
   Now only calls that never wait for the GPU use the ring (`is_quick` in `gpu.rs`). iDroid's `is_long_blocking_call` leaves `Free` on its ring too.
-  The testers' logs are of builds before the ring: the G99's freeze is something else.
+  The G99's freeze was the other one, "froze after a few screen locks" below: build 186bd3d, 4 to 8 of 8 buffers "held", one more after each lock.
   `gpu-host1.log` in ios27-logs is an old one from the cache, `gpu-host1.log.gz` is the run's.
+- **Weak GPUs, iOS 27.3** (Galaxy A36, Snapdragon 6 Gen 3, Adreno 710, 120 Hz chosen): 7.1 ms of GPU a picture, 10.9 for the slowest tenth, so
+  187 to 222 of 240 pictures were late, 20 to 55 a second. iOS 27 gets 60 Hz at most there (`fastest`). iDroid's patches of 28 December that let
+  drivers keep read-only shader data in the constant cache (measured by it on an Adreno 840 only) and its drawless resolve are in. The kept
+  shaders were made anew only with a new `gpu-host`; a new `libreims_vgpu.so` does it too now. None of it is measured on a phone yet.
 - **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
   once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
 - **Issue 14 (Poco X3 Pro, iOS 27.3 in 0.3, exit 139 at 0x1800c02d8)**: as the G99's spoilt cache above, or the ARMv8.4 instructions; 0.4 has fixes
