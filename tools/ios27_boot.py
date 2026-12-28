@@ -70,14 +70,6 @@ if p.poll() is None:
     screen.tilt()  # the wallpaper follows it, as far as it can
     screen.shot("tilted")
     ui.step(screen, p, "unlock", 207, 892, 207, 300, quiet=10, limit=40)
-    if os.environ.get("ANDROI_TWEAKS") == "1":
-        # The last two apps of the second page: Sileo and the imported one. The second swipe up leads to the first page.
-        for name, x, y in (("sileo", 64, 631), ("sileo2", 350, 530)):
-            ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)
-            ui.step(screen, p, name, x, y, quiet=8, limit=60)
-            ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
-            ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
-        ui.step(screen, p, "page1", 60, 450, 350, 450, quiet=5, limit=20)
     ui.step(screen, p, "settings", 350, 640, quiet=10, limit=60)
     ui.step(screen, p, "general", 101, 577, quiet=8, limit=40)
     # Where the row "About" stands is a guess: the second tap is for a page whose first one missed.
@@ -101,6 +93,9 @@ if p.poll() is None:
     ui.step(screen, p, "maps-cancel", 275, 497, quiet=5, limit=15)
     ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)  # the imported app
+    if os.environ.get("ANDROI_TWEAKS") == "1":  # behind the imported app; its questions, then its list of packages
+        for name, x, y in (("sileo", 64, 631), ("sileo-no", 130, 531), ("sileo-deny", 207, 770), ("sileo-later", 207, 200)):
+            ui.step(screen, p, name, x, y, quiet=10, limit=60)
     watch(end)
 ui.stop(p)
 # What iOS 27 has for depth in wallpapers: its feature switches, and the models that are on the system image.
