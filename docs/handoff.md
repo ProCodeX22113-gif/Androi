@@ -381,8 +381,16 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   up to Dec 24. All libraries in the APK are aligned for 16 KB pages.
 - Still open: Moto G54's missing wallpaper and icons (PowerVR BXM, drawn by the CPU).
 
-## Wallpapers (0.4, iOS 18 only)
+## iOS 27.3 is slow on the Poco F7 (log 28 December, build b3fe53d)
 
+- Not the GPU: 1.4 ms a buffer. 430 to 595 % CPU, half of it in Android's kernel, 40,000 context switches a second; 3 of 4 pictures late at 120 Hz.
+- 444 program starts in 206 s: widgets, poster extensions (PosterBoard makes snapshots of its gallery) and app intents. `lsrebuild` registered Sileo's app 34 s after the start with a rebuild of the app database, which makes iOS do all of it anew. That happens once after each change to `/var/jb`, not at each start.
+- Dearest calls: `kevent_id` (up to 160 us each), `mach_vm_copy` (2 to 10 ms each).
+- `dasd`, `duetexpertd`, `linkd`, `searchpartyd`, `triald` and `biomed` stay on the slowest cores since then. The iOS 27 test profiles the boot and the use (`perf-boot.txt`, `perf-use.txt`).
+
+## Wallpapers (0.4)
+
+- iOS 27.3 keeps them in the same folder with the same database as iOS 18, and takes them the same way (iOS 27 test, 28 December: Lock Screen and Home Screen).
 - Settings > Wallpapers (`gallery.rs`, `Ui::wallpapers`): list and previews from github.com/SerStars/nugget-wallpapers (the site cowabun.ga), kept in `data_dir/wallpapers`. Only the first frame of a preview GIF is downloaded.
 - Apply (`tendies.rs`): the files go to PosterBoard's `configurations`, and `SELECTED` moves to them in its SQLite database through Android's own SQLite (`MainActivity.sqlite`). Only while iOS is stopped; otherwise at the next start (`gallery::settle`).
 - Test without a phone: a `ui-wallpaper` job with two boots (`ui_test.py`, `wallpaper()`).

@@ -340,7 +340,9 @@ pub fn nice_reset(program: &str, kind: u32) {
 fn aside(program: &str) -> bool {
     let name = program.rsplit('/').next().unwrap_or("");
     // The last two unpack Siri's downloads and build its suggestions: 90 % of a CPU each on a Galaxy A36.
-    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent" | "STExtractionService" | "IntelligencePlatformComputeService") || program.contains(".appex/") && name.contains("Widget")
+    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent" | "STExtractionService" | "IntelligencePlatformComputeService"
+        // These learn habits, plan background work and index: 100 % of a CPU together on the Poco F7 with iOS 27.
+        | "dasd" | "duetexpertd" | "linkd" | "searchpartyd" | "triald" | "biomed") || program.contains(".appex/") && name.contains("Widget")
 }
 /// Each core's top speed.
 fn speeds() -> &'static [Option<u32>] {

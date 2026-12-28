@@ -115,7 +115,7 @@ pub fn boot(androk: PathBuf) {
             Ok(()) => line(&format!("timezone: {}", zone(&root))),
             Err(e) => line(&format!("timezone: its link could not be put back ({e})")),
         }
-        if crate::firmware::current().build == "22H124" { crate::gallery::settle(&root); }
+        crate::gallery::settle(&root);
         let audio = crate::data_dir().join("audio.sock");
         let _ = std::fs::remove_file(&audio);
         std::thread::spawn({ let p = audio.clone(); move || crate::sound::play(p) });

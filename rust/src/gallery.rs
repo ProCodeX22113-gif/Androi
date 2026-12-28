@@ -19,9 +19,15 @@ static SHELF: Mutex<Shelf> = Mutex::new(Shelf { items: Vec::new(), loading: fals
 pub enum Step { Get, Getting(u64), Ready, Applied }
 
 fn folder() -> PathBuf { crate::data_dir().join("wallpapers") }
-fn file(id: u32) -> PathBuf { folder().join(format!("{id}.tendies")) }
+/// Each iOS has wallpapers of its own: what waits for one is not there for the other.
+fn of_this_ios(name: &str) -> PathBuf {
+    let build = crate::firmware::current().build;
+    folder().join(if build == "22H124" { name.to_string() } else { format!("{build}-{name}") })
+}
+fn file(id: u32) -> PathBuf { of_this_ios(&format!("{id}.tendies")) }
+fn marker() -> PathBuf { of_this_ios("applied") }
 /// The one applied last. Its file is still there while iOS has not got it.
-fn applied() -> Option<u32> { std::fs::read_to_string(folder().join("applied")).ok()?.trim().parse().ok() }
+fn applied() -> Option<u32> { std::fs::read_to_string(marker()).ok()?.trim().parse().ok() }
 
 pub fn take_news() -> Option<String> { SHELF.lock().unwrap().news.take() }
 /// Something is on its way: the page is drawn on.
@@ -99,10 +105,10 @@ pub fn download(item: &Item) {
     let mut s = SHELF.lock().unwrap();
     if s.getting.contains(&item.id) { return; }
     s.getting.push(item.id);
-    let (id, url) = (item.id, item.file.clone());
+    let (id, url, to) = (item.id, item.file.clone(), file(item.id));
     std::thread::spawn(move || {
-        let part = file(id).with_extension("part");
-        let end = fetch_file(&url, &part).and_then(|()| std::fs::rename(&part, file(id)));
+        let part = to.with_extension("part");
+        let end = fetch_file(&url, &part).and_then(|()| std::fs::rename(&part, &to));
         if let Err(e) = &end { log::warn!("wallpaper {id}: {e}"); let _ = std::fs::remove_file(&part); }
         let mut s = SHELF.lock().unwrap();
         s.getting.retain(|g| *g != id);
@@ -138,11 +144,10 @@ fn copy(from: std::fs::File, to: &Path) -> Result<(), String> {
 }
 
 /// Forgets that it was applied: one that was deleted in iOS can be had again.
-pub fn forget() { let _ = std::fs::remove_file(folder().join("applied")); }
+pub fn forget() { let _ = std::fs::remove_file(marker()); }
 
-/// `root` is iOS 18's.
 pub fn apply(id: u32, root: PathBuf) {
-    if std::fs::write(folder().join("applied"), id.to_string()).is_err() { return; }
+    if std::fs::write(marker(), id.to_string()).is_err() { return; }
     if crate::ios::running() || crate::ios::busy() || crate::tendies::database(&root).is_none() {
         SHELF.lock().unwrap().news = Some("iOS shows it from its next start".into());
         return;
@@ -163,7 +168,7 @@ pub fn settle(root: &Path) {
     }));
     // iOS has its own copy now; a file that is of no use can be downloaded again.
     let _ = std::fs::remove_file(file(id));
-    if end.is_err() { let _ = std::fs::remove_file(folder().join("applied")); }
+    if end.is_err() { let _ = std::fs::remove_file(marker()); }
     let news = end.err().unwrap_or_else(|| "The wallpaper is on iOS's Lock Screen".into());
     log::info!("wallpaper {id}: {news}");
     SHELF.lock().unwrap().news = Some(news);

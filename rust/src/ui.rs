@@ -1673,9 +1673,9 @@ impl Ui {
             Row::Value("layers", "Version", format!("{} ({})", firmware::current().version, firmware::current().build), Action::None),
             Row::Value("package", "Serial number", serial, Action::Serial),
             Row::Value("package-plus", "Import IPA", String::new(), Action::ImportIpa),
+            Row::Value("image", "Wallpapers", String::new(), Action::Wallpapers),
             Row::Value("wifi", "Wi-Fi name in iOS", if wifi_named() { "Real" } else { "Hidden" }.into(), Action::WifiName),
         ];
-        if firmware::current().build == "22H124" { ios.insert(4, Row::Value("image", "Wallpapers", String::new(), Action::Wallpapers)); }
         if crate::ios::has_passcode() { ios.push(Row::Danger("trash-2", "Remove iOS passcode", Action::RemovePasscode)); }
         y = self.group(d, x, y, w, "iOS", &ios);
         let toggles = self.display_rows();

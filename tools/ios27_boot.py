@@ -58,6 +58,28 @@ def watch(until):
         print(f"{time.monotonic() - t0:.0f} s: {seen} pictures, iOS {'runs' if p.poll() is None else 'ended'}, the GPU's host {'runs' if host and host.poll() is None else 'is not there'}", flush=True)
 
 
+def profile(name, after, secs=20):
+    """What the CPUs do from `after` seconds on: by program, androk's own functions and, for the kernel's, what called them."""
+    import threading
+    def run():
+        time.sleep(after)
+        data = f"/tmp/{name}.data"
+        subprocess.run(["sudo", "perf", "record", "-q", "-a", "-g", "-e", "cpu-clock", "-F", "299", "-o", data, "--", "sleep", str(secs)], stderr=subprocess.STDOUT)
+        with open(f"{ui.OUT}/{name}.txt", "w") as f:
+            for title, args in (("programs", ["--no-children", "-g", "none", "--sort", "comm,dso"]), ("symbols", ["--no-children", "-g", "none", "--sort", "dso,sym"]),
+                                ("callers", ["--children", "-g", "none", "--sort", "sym"]), ("stacks", ["--no-children", "-g", "caller,0.5,callee,function,percent", "--max-stack", "14", "--sort", "sym"])):
+                got = subprocess.run(["sudo", "perf", "report", "-i", data, "--stdio", "--percent-limit", "0.3", *args], capture_output=True, text=True, timeout=600)
+                f.write(f"##### {title}\n" + "\n".join(l[:200] for l in got.stdout.splitlines() if l.strip())[:300000] + "\n" + got.stderr[-500:] + "\n")
+        subprocess.run(["sudo", "rm", "-f", data])
+    threading.Thread(target=run, daemon=True).start()
+
+
+kernel = os.uname().release
+if subprocess.run(["sudo", "perf", "--version"], capture_output=True).returncode:
+    subprocess.run(["sudo", "apt-get", "install", "-y", "-q", f"linux-tools-{kernel}"], stdout=subprocess.DEVNULL)
+profile("perf-boot", 60)
+profile("perf-use", 420, 40)
+
 end = float(sys.argv[4])
 watch(end * 0.5)
 def threads(pid):

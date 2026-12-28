@@ -1,4 +1,4 @@
-//! A .tendies wallpaper becomes the one that iOS 18 shows: a ZIP of the folders in which PosterBoard keeps a wallpaper,
+//! A .tendies wallpaper becomes the one that iOS shows: a ZIP of the folders in which PosterBoard keeps a wallpaper,
 //! as Pocket Poster and Nugget read it. It goes to the user's own ones ("configurations") and is chosen in PosterBoard's
 //! database, so it can be changed or deleted on the Lock Screen like any other.
 
