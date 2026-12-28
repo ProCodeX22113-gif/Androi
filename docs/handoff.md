@@ -391,6 +391,12 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   - Widgets and poster extensions kept to the two slowest cores missed iOS's watchdogs (10 to 15 s: `ChronodWidgetExtensionWatchdog`, `scene-create watchdog transgression`, `Error during snapshotting`), were ended and began again, 17 times in three minutes. Background work has half of the cores now (`slower_half`), and wallpapers are not kept to them.
 - `dasd`, `duetexpertd`, `linkd`, `searchpartyd`, `triald` and `biomed` stay on the slowest cores since then. The iOS 27 test profiles the boot and the use (`perf-boot.txt`, `perf-use.txt`).
 
+## Safari is white with the CPU renderer (for 0.4.1)
+
+- With `ANDROI_GPU_ONLY` (`7d8a0a1`) the camera shows its picture, but a web page stays white (issue #18, the `ui-apps` test).
+- `com.apple.WebKit.GPU` makes its surfaces in 10 bit formats: `w30r` and `b3a8` (log lines `a surface:`), only one of them in BGRA. Probably Core Animation's CPU renderer cannot draw these; not proven.
+- To try: WebKit takes these formats for a screen with extended colours. With the CPU renderer, tell it that there is none.
+
 ## Wallpapers (0.4)
 
 - iOS 27.3 keeps them in the same folder with the same database as iOS 18, and takes them the same way (iOS 27 test, 28 December: Lock Screen and Home Screen).
