@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import java.util.Arrays;
+import java.util.Collections;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -25,7 +26,7 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
 
     /** The one that is there, or null. */
     static volatile IosActivity now;
-    private boolean closing, keepNav;
+    private boolean closing, keepNav, rightBackHome = true;
     private int width = 1, height = 1;
     private final Runnable rehide = this::hideBars;
 
@@ -50,6 +51,7 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
         }
         now = this;
         keepNav = getIntent().getBooleanExtra("nav", false);
+        rightBackHome = getIntent().getBooleanExtra("rightBackHome", true);
         getWindow().takeSurface(this);
         getWindow().setFormat(PixelFormat.RGBX_8888);
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, IosActivity::home);
@@ -60,6 +62,7 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         keepNav = i.getBooleanExtra("nav", keepNav);
+        rightBackHome = i.getBooleanExtra("rightBackHome", rightBackHome);
         hideBars();
     }
 
@@ -149,8 +152,8 @@ public class IosActivity extends Activity implements SurfaceHolder.Callback2 {
         int h = decor.getHeight() > 0 ? decor.getHeight() : height;
         if (w <= 1 || h <= 1) return;
         int strip = Math.max(1, Math.round(24f * getResources().getDisplayMetrics().density));
-        decor.setSystemGestureExclusionRects(Arrays.asList(
-                new Rect(0, 0, strip, h),
-                new Rect(w - strip, 0, w, h)));
+        decor.setSystemGestureExclusionRects(rightBackHome
+                ? Collections.singletonList(new Rect(0, 0, strip, h))
+                : Arrays.asList(new Rect(0, 0, strip, h), new Rect(w - strip, 0, w, h)));
     }
 }

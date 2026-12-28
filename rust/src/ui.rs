@@ -321,16 +321,18 @@ pub enum Screen { Setup(u8), Main, Boot, Panel, Root, Language }
 struct Touch { id: u64, x0: f32, y0: f32, y: f32, t: f32, drag: bool, hit: Option<usize> }
 
 /// Toggles in Settings, saved as `name=0/1` lines.
-pub const TOGGLES: [(&str, &str, &str); 6] = [
+pub const TOGGLES: [(&str, &str, &str); 7] = [
     ("nav_bar", "Android navigation bar", "Keep it shown, so a swipe up always reaches iOS"),
     ("pip", "Picture-in-picture", "A small iOS window when you leave the app"),
     // Not "camera" or "cameras": older versions saved those as off with any other switch, and iOS then had no camera at all.
     ("lenses", "Camera", "iOS uses the phone's lenses. Off saves memory"),
     ("fps", "Frame rate and GPU driver", "A small line over iOS, such as 60 FPS · Turnip"),
+    ("back_home", "Right-edge back goes Home", "Off gives right-edge swipes to iOS, such as Safari's forward"),
     ("tweaks", "Enable tweak injection", "Tweaks from Sileo load into iOS at its next start"),
     ("fast_cores", "All CPU cores for iOS", "Also when Android wants iOS on the slow ones"),
 ];
 /// The last two switches are not with the display: Sileo's, and the root page's.
+const BACK_HOME: usize = 4;
 const TWEAKS: usize = TOGGLES.len() - 2;
 const CORES: usize = TWEAKS + 1;
 
@@ -428,7 +430,7 @@ impl Ui {
             gpu: (String::new(), false),
             fw: State::load(firmware::current()),
             ipa_to: None,
-            toggles: [true, true, crate::camera::by_default(), false, false, false],
+            toggles: [true, true, crate::camera::by_default(), false, true, false, false],
             serial: "F2LXR18N0A7K".into(),
             toast: None,
             time: 0.0,
@@ -608,7 +610,7 @@ impl Ui {
         if own::take_ended() { self.screen = Screen::Boot; }
         if self.screen != Screen::Boot || !crate::ios::running() { return; }
         if own::shown() { crate::android::show_bars(); self.screen = Screen::Main; }
-        else if !own::own() && crate::display::linked() { own::open(self.toggles[0]); }
+        else if !own::own() && crate::display::linked() { own::open(self.toggles[0], self.toggles[BACK_HOME]); }
     }
 
     /// Nothing of this app is to be seen: iOS's layer lies over it, or iOS's display is off.
@@ -977,7 +979,7 @@ impl Ui {
             }
             Action::ClosePanel => if crate::ios::running() { self.act(Action::Resume) } else { self.nav(Screen::Main, 0, Nav::Fade) },
             #[cfg(target_os = "android")]
-            Action::Resume if crate::ios_window::own() => crate::ios_window::open(self.toggles[0]),
+            Action::Resume if crate::ios_window::own() => crate::ios_window::open(self.toggles[0], self.toggles[BACK_HOME]),
             Action::Resume => {
                 #[cfg(target_os = "android")]
                 crate::android::immersive(true, self.toggles[0]);

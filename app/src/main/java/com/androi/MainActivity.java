@@ -38,7 +38,7 @@ public class MainActivity extends NativeActivity {
             // This window is the app's own from now on: not before Android's lock, and no longer keeping the screen on.
             setShowWhenLocked(false);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            startActivity(new Intent(this, IosActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("nav", how.equals("nav")));
+            startActivity(new Intent(this, IosActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("nav", how.contains("nav")).putExtra("rightBackHome", !how.contains("noback")));
         });
     }
 

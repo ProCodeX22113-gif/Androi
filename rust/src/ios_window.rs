@@ -25,9 +25,9 @@ static ENDED: AtomicBool = AtomicBool::new(false);
 pub fn take_ended() -> bool { ENDED.swap(false, Relaxed) }
 
 /// iOS's window opens or comes to the front.
-pub fn open(keep_nav: bool) {
+pub fn open(keep_nav: bool, right_back_home: bool) {
     if !OWN.swap(true, Relaxed) { SHOWN.store(false, Relaxed); }
-    crate::android::open_ios(keep_nav);
+    crate::android::open_ios(keep_nav, right_back_home);
 }
 /// iOS ended: by itself (`show`: Androi says why) or because the user stopped it.
 pub fn close(show: bool) {

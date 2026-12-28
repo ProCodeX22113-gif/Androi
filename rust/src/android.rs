@@ -82,7 +82,7 @@ pub fn front(on: Option<bool>) {
     };
     if how != n.1 { n.1 = how; call_s(jni_str!("front"), how); }
 }
-pub fn open_ios(keep_nav: bool) { call_s(jni_str!("openIos"), if keep_nav { "nav" } else { "" }); }
+pub fn open_ios(keep_nav: bool, right_back_home: bool) { let how = match (keep_nav, right_back_home) { (true, true) => "nav", (true, false) => "nav noback", (false, true) => "", (false, false) => "noback" }; call_s(jni_str!("openIos"), how); }
 pub fn close_ios(show: bool) { call_s(jni_str!("closeIos"), if show { "show" } else { "" }); }
 static FRONT: std::sync::Mutex<(bool, &str)> = std::sync::Mutex::new((false, ""));
 /// The same for iOS's own window, which was told nothing yet.
