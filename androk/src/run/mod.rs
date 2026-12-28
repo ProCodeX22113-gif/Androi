@@ -507,7 +507,8 @@ pub fn run(o: Options) -> Result<(), String> {
         // No GPU for cameracaptured (iDroid's --gpu-not) unless the camera is on:
         // it compiles some 470 video pipelines as it starts, holding the GPU host for minutes
         // while SpringBoard and backboardd wait.
-        crate::iokit::NO_GPU = o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured")) && !crate::camera::on();
+        crate::iokit::NO_GPU = o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured") && !crate::camera::on()
+            || crate::gpu::kept_from(p, &std::env::var("ANDROI_GPU_ONLY").unwrap_or_default()));
         crate::ipc::WHERE = || frames(sys::LAST.with(|c| c.get()).2);
         crate::ipc::LOG = log; // before any path is opened: path traces go through it
         crate::shm::LOG = log;
@@ -593,7 +594,8 @@ pub fn run(o: Options) -> Result<(), String> {
     // Which plug-in for the cameras dyld takes (cache.rs, drop_camera).
     if unsafe { OSLOG_DEBUG } && o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured")) { env.push("DYLD_PRINT_SEARCHING=1".into()); }
     // Drawn on the CPU, Core Animation's asynchronous layers can stall or abort backboardd (iDroid's Kernel.java).
-    if std::env::var("ANDROI_GPU").map_or(true, |g| g.is_empty()) && !env.iter().any(|e| e.starts_with("CA_DISABLE_ASYNCHRONOUS=")) {
+    let cpu = std::env::var("ANDROI_GPU").map_or(true, |g| g.is_empty()) || std::env::var("ANDROI_GPU_ONLY").is_ok_and(|o| !o.is_empty());
+    if cpu && !env.iter().any(|e| e.starts_with("CA_DISABLE_ASYNCHRONOUS=")) {
         env.push("CA_DISABLE_ASYNCHRONOUS=1".into());
     }
     if o.argv[0] == "/sbin/launchd" { std::thread::spawn(crate::jetsam::run); }

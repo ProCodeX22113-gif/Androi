@@ -140,8 +140,8 @@ pub fn boot(androk: PathBuf) {
         let (battery, network) = ("", "");
         // Without iDroid's Metal driver in the root, the GPU host has no one to serve.
         let cpu = cpu_chosen();
-        let gpu = if cpu { line("renderer: CPU, chosen in Settings"); None }
-            else if root.join("System/Library/Extensions/reims-graphics.bundle").exists() {
+        if cpu { line("renderer: CPU, chosen in Settings"); }
+        let gpu = if root.join("System/Library/Extensions/reims-graphics.bundle").exists() {
                 let _ = std::fs::remove_file(crate::data_dir().join("gpu-host.log"));
                 start_gpu(&androk)
             }
@@ -152,7 +152,7 @@ pub fn boot(androk: PathBuf) {
             CPU_NOTICE.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if gpu.is_some() { let androk = androk.clone(); std::thread::spawn(move || keep_gpu(&androk)); }
-        let poor = gpu.is_some() && DRIVER.lock().unwrap().starts_with("PanVK");
+        let poor = gpu.is_some() && !cpu && DRIVER.lock().unwrap().starts_with("PanVK");
         if poor && icons(&root).is_err() { line("icons: not drawn anew"); }
         let runs: [Vec<String>; 2] = [
             vec!["--log".into(), log.to_string_lossy().into(), "--selftest".into()],
@@ -180,7 +180,7 @@ pub fn boot(androk: PathBuf) {
             }
             code = match cmd.args(&args).env("ANDROK_TRACE_FOR", "").env("ANDROK_OSLOG_FOR", "").env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12").env("ANDROI_HZ", rate().to_string()).env("ANDROI_SMOOTH", smooth().to_string()).env("ANDROI_PANEL", &panel).env("ANDROI_AUDIO", &audio).env("ANDROI_HAPTIC", &haptic).env("ANDROI_BATTERY", &battery).env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
                 .env("ANDROI_SYSTEM_ENV", [if gpu.is_some() { GPU_ENV } else { "" }, if build(&root) == "22H124" { "" } else { ENV_27 }].join(";"))
-                .env("ANDROI_CPU_ICONS", if poor { "1" } else { "" }).env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
+                .env("ANDROI_GPU_ONLY", if cpu && gpu.is_some() { GPU_ONLY } else { "" }).env("ANDROI_CPU_ICONS", if poor { "1" } else { "" }).env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
                 Ok(mut c) => {
                     mine = Some(c.id() as i32);
                     BEFORE.store(FRAMES.load(Relaxed), Relaxed);
@@ -470,6 +470,10 @@ fn install_drivers(root: &std::path::Path) {
 static CPU_NOTICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn take_cpu_notice() -> bool { CPU_NOTICE.swap(false, std::sync::atomic::Ordering::Relaxed) }
 
+/// The programs that use the GPU though the CPU draws iOS's screen (the CPU renderer, where a GPU is there): the camera's pictures and
+/// web pages are made with Metal, and stayed empty. After iDroid's "services only" (gpu/README.md).
+const GPU_ONLY: &str = "cameracaptured,com.apple.WebKit.GPU";
+
 /// What iOS's daemons are told with the GPU host, as iDroid's boot tells them: CoreAnimation and
 /// RenderBox leave out what the host's Metal does not carry (precompiled pipelines, compute blurs).
 const GPU_ENV: &str = "CA_DISABLE_PRECOMPILED_PIPELINES=1;CA_DISABLE_COMPRESSED_CG_IMAGES=1;RB_DISABLE_GPU=1;CA_DISABLE_COMPUTE_BLUR=1;CA_DISABLE_BACKDROP_COMPUTE=1;CA_DISABLE_COMPUTE_COPY_BASE_MIP=1;CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1";
@@ -753,7 +757,7 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
             if let Ok(Some(s)) = child.try_wait() { line(&format!("GPU host ended: {s} (see gpu-host.log)")); break; }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        if up { line("GPU host is up"); *DRIVER.lock().unwrap() = short_name(&what); *GPU.lock().unwrap() = Some(child); return Some(sock.to_string_lossy().into()); }
+        if up { line("GPU host is up"); *DRIVER.lock().unwrap() = if cpu_chosen() { String::new() } else { short_name(&what) }; *GPU.lock().unwrap() = Some(child); return Some(sock.to_string_lossy().into()); }
         if child.try_wait().ok().flatten().is_none() { line("GPU host took no device in 20 s"); let _ = child.kill(); let _ = child.wait(); }
     }
     None

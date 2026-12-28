@@ -187,6 +187,11 @@ fn device() -> Option<&'static Device> {
 
 /// Whether there is a GPU: the registry has the accelerator only then.
 pub fn present() -> bool { device().is_some() }
+/// Whether this process draws with it. With the CPU renderer only a few programs do (ANDROI_GPU_ONLY): the others still ask the
+/// host for the pages of the surfaces those drew on.
+pub fn here() -> bool { !unsafe { crate::iokit::NO_GPU } && present() }
+/// Whether the program is kept from the GPU: `only` names those that are not, all where it is empty.
+pub fn kept_from(program: &str, only: &str) -> bool { !only.is_empty() && !only.split(',').any(|n| program.rsplit('/').next() == Some(n)) }
 /// What an IOSurface's rows are aligned to.
 pub fn row_alignment() -> u64 { device().map_or(64, |d| d.row_alignment) }
 
@@ -499,6 +504,14 @@ pub fn method(t: u32, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u
 #[cfg(test)]
 mod tests {
     /// What waits for the GPU's work must not hold the ring that the display's signals go behind.
+    #[test]
+    fn only_the_named_programs_get_the_gpu() {
+        let only = "cameracaptured,com.apple.WebKit.GPU";
+        assert!(!super::kept_from("/usr/libexec/cameracaptured", only) && !super::kept_from("/S/GPUExtension.appex/com.apple.WebKit.GPU", only));
+        assert!(super::kept_from("/usr/libexec/backboardd", only) && super::kept_from("/S/com.apple.WebKit.WebContent", only));
+        assert!(!super::kept_from("/usr/libexec/backboardd", ""));
+    }
+
     #[test]
     fn a_call_that_waits_for_the_gpu_stays_off_the_ring() {
         for sel in [super::SEL_FREE, 0x101 /* alloc */, super::SEL_WAIT_COMPLETIONS, super::SEL_SURFACE_BLOCK] { assert!(!super::is_quick(sel, &[])); }

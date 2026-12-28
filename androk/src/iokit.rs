@@ -757,7 +757,7 @@ fn connect_method(n: usize, conn_type: u32, async_call: bool, d: &[u8], log: &dy
         // The render server has the GPU. A request with a shared event (a port among its words from 0x70 on) waits for one or
         // is waited for, which a copy here does neither of: refused, the caller takes the GPU's way too (iDroid's finding).
         let events = || (0x70..inband.len().saturating_sub(3)).step_by(4).any(|o| crate::ipc::event_of_port(u32::from_le_bytes(inband[o..o + 4].try_into().unwrap())).is_some());
-        if async_call || render_server() && crate::gpu::present() || sel == 1 && (inband.len() != crate::scaler::REQUEST || events()) { return Out::err(UNSUPPORTED); }
+        if async_call || render_server() && crate::gpu::here() || sel == 1 && (inband.len() != crate::scaler::REQUEST || events()) { return Out::err(UNSUPPORTED); }
         // The rest (settings, filters, histograms) changes nothing a copy here does.
         if sel == 1 { if let Err(e) = crate::ipc::unlocked(|| crate::scaler::transfer(&inband, log)) { return Out::err(e); } }
         obytes.resize(inband_out as usize, 0);
@@ -841,7 +841,7 @@ fn connect_method(n: usize, conn_type: u32, async_call: bool, d: &[u8], log: &dy
         // host: nothing tells when a swap was on the glass then, and the compositor's timer runs free.
         ("IOMobileFramebufferShim", 74) if oscal.len() >= 2 && !scalars.is_empty() => {
             use crate::display::INFO_NAMES as N;
-            let told = N.get(scalars[0] as usize).filter(|_| crate::gpu::present());
+            let told = N.get(scalars[0] as usize).filter(|_| crate::gpu::here());
             if told.is_none() && scalars[0] != 0 { return Out::err(BAD_ARGUMENT); }
             if let Some(name) = told { oscal[..2].copy_from_slice(&[N.len() as u64, 1]); obytes = name.as_bytes().to_vec(); } // 1: by a data queue
             obytes.resize(inband_out as usize, 0);

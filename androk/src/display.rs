@@ -188,7 +188,7 @@ fn show_swaps() {
 /// Has the host show the swap once its picture is drawn, as gpu::present_surface. `alone`: no swap before it has a
 /// signal left, so the host may give this one's itself (the swap then has none any more).
 fn put(s: &mut Swap, not_before: u64, alone: bool) -> Option<bool> {
-    if !gpu::present() { return None; }
+    if !gpu::here() { return None; }
     if let (true, [wait], [signal]) = (alone && s.surface != 0, &s.waits[..], &s.signals[..]) {
         match gpu::swap(s.surface, s.given, period(), s.id, not_before, *wait, PICTURE_WAIT, *signal) {
             gpu::Swapped::Separate => {}
@@ -236,7 +236,7 @@ fn info() -> MutexGuard<'static, Info> { INFO.lock().unwrap() }
 
 /// io_connect_map_memory_into_task: the reports' IODataQueue. None where nothing tells the times.
 pub fn info_queue() -> Option<(u64, u64)> {
-    if !gpu::present() { return None; }
+    if !gpu::here() { return None; }
     let mut f = info();
     if f.queue == 0 { f.queue = crate::hid::map_queue(QUEUE_BYTES)?; }
     Some((f.queue as u64, QUEUE_BYTES as u64))
@@ -248,7 +248,7 @@ pub fn enable(on: bool) {
     let mut f = info();
     if !on || !f.on { f.pace = Pace::holding(held()); }
     f.on = on;
-    if !on || f.carried || !gpu::present() { return; }
+    if !on || f.carried || !gpu::here() { return; }
     f.carried = true;
     std::thread::spawn(|| {
         while let Some(swaps) = gpu::shown() { swaps.into_iter().for_each(tell); }
