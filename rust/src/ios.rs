@@ -174,7 +174,7 @@ pub fn boot(androk: PathBuf) {
                     });
                 }
             }
-            code = match cmd.args(&args).env("ANDROK_TRACE_FOR", "").env("ANDROK_OSLOG_FOR", "").env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12").env("ANDROI_HZ", refresh().to_string()).env("ANDROI_SMOOTH", smooth().to_string()).env("ANDROI_PANEL", &panel).env("ANDROI_AUDIO", &audio).env("ANDROI_HAPTIC", &haptic).env("ANDROI_BATTERY", &battery).env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
+            code = match cmd.args(&args).env("ANDROK_TRACE_FOR", "").env("ANDROK_OSLOG_FOR", "").env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12").env("ANDROI_HZ", rate().to_string()).env("ANDROI_SMOOTH", smooth().to_string()).env("ANDROI_PANEL", &panel).env("ANDROI_AUDIO", &audio).env("ANDROI_HAPTIC", &haptic).env("ANDROI_BATTERY", &battery).env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
                 .env("ANDROI_SYSTEM_ENV", [if gpu.is_some() { GPU_ENV } else { "" }, if build(&root) == "22H124" { "" } else { ENV_27 }].join(";"))
                 .env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
                 Ok(mut c) => {
@@ -532,6 +532,10 @@ pub fn choose_cpu(cpu: bool) { let _ = std::fs::write(crate::data_dir().join("re
 
 /// iOS's refreshes a second (Settings, file data/refresh): the XR's own 60 unless chosen.
 pub fn refresh() -> u32 { std::fs::read_to_string(crate::data_dir().join("refresh")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| REFRESH.contains(h)).unwrap_or(60) }
+/// What iOS is told: 60 at most on a GPU that only PanVK's small floor takes. The first, a Mali-G57 with 120 chosen, drew 28 to 47
+/// a second, three of four too late for their refresh. After iDroid's Gpu.java.
+pub fn rate() -> u32 { let hz = refresh(); if *DRIVER.lock().unwrap() == SMALL { hz.min(60) } else { hz } }
+const SMALL: &str = "PanVK (small floor)";
 pub fn set_refresh(hz: u32) { let _ = std::fs::write(crate::data_dir().join("refresh"), hz.to_string()); }
 pub const REFRESH: [u32; 3] = [30, 60, 120];
 
@@ -675,7 +679,7 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
     let adapter = loader.then(|| ("the phone's driver, Vulkan 1.3 adapter".to_string(), None, true, false));
     let panvk = (loader && libs.join("libvulkan_panfrost.so").exists() && (mali_kbase() || mode == 4))
         .then(|| ("PanVK".to_string(), Some((libs.clone(), "libvulkan_panfrost.so".to_string())), false, false));
-    let panvk_small = panvk.as_ref().map(|_| ("PanVK (small floor)".to_string(), Some((libs.clone(), "libvulkan_panfrost.so".to_string())), false, true));
+    let panvk_small = panvk.as_ref().map(|_| (SMALL.to_string(), Some((libs.clone(), "libvulkan_panfrost.so".to_string())), false, true));
     if mode == 2 && turnip.is_none() { line("Turnip is not in this build: the phone's driver is used"); }
     if mode == 3 && imported.is_none() { line("no imported driver: the phone's driver is used"); }
     if mode == 4 && panvk.is_none() { line("PanVK is not in this build: the phone's driver is used"); }

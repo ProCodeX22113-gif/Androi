@@ -236,7 +236,7 @@ fn apply(s: &mut State, frame: Option<Frame>) {
     // for that, and so for a refresh more.
     if l.told != Some(look) {
         // Twice iOS's rate where phones have it: a late picture waits half as long.
-        if l.told.is_none() { (a.rate)(t, l.control, (crate::ios::refresh() * 2).min(120) as f32, 0, 1); }
+        if l.told.is_none() { (a.rate)(t, l.control, (crate::ios::rate() * 2).min(120) as f32, 0, 1); }
         if let Some((w, h)) = look.1 {
             const OPAQUE: i8 = 2;
             const SRGB: i32 = 142_671_872;

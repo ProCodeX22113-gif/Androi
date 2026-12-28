@@ -113,10 +113,10 @@ pub fn chip_name(model: &str) -> Option<&'static str> {
         ("SM8150", "Snapdragon 855"), ("SDM845", "Snapdragon 845"), ("SM7675", "Snapdragon 7+ Gen 3"),
         ("SM7475", "Snapdragon 7+ Gen 2"), ("SM7550", "Snapdragon 7 Gen 3"), ("SM7450", "Snapdragon 7 Gen 1"),
         ("SM7435", "Snapdragon 7s Gen 2"), ("SM7325", "Snapdragon 778G"), ("SM7225", "Snapdragon 750G"),
-        ("SM7150", "Snapdragon 730"), ("SM6450", "Snapdragon 6 Gen 1"), ("SM6375", "Snapdragon 695"),
+        ("SM7150", "Snapdragon 730"), ("SM7125", "Snapdragon 720G"), ("SM6475", "Snapdragon 6 Gen 3"), ("SM6450", "Snapdragon 6 Gen 1"), ("SM6375", "Snapdragon 695"),
         ("SM6225", "Snapdragon 680"), ("SM6125", "Snapdragon 665"), ("SM6115", "Snapdragon 662"),
         ("SM4350", "Snapdragon 480"), ("SM4250", "Snapdragon 460"),
-        ("MT6789", "Helio G99"), ("MT6785", "Helio G90T"), ("MT6769", "Helio G85"), ("MT6768", "Helio G85"),
+        ("MT6789", "Helio G99"), ("MT6855", "Dimensity 7020"), ("MT6785", "Helio G90T"), ("MT6769", "Helio G85"), ("MT6768", "Helio G85"),
         ("MT6765", "Helio G35"), ("MT6833", "Dimensity 700"), ("MT6877", "Dimensity 1080"),
         ("MT6895", "Dimensity 8100"), ("MT6983", "Dimensity 9000"), ("MT6985", "Dimensity 9200"),
     ];

@@ -328,4 +328,11 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
 - **Android's gestures** (#9): iOS's window excludes its edges from the back gesture. Android does not let an app have the
   home gesture at the bottom.
-- Not tested on any of these phones yet. Still open: Moto G54's missing wallpaper and icons (PowerVR).
+- **First answer from a phone (Helio G99, Mali-G57 MC2, Android 16, build 55d8ae7)**: PanVK's small floor draws iOS 18.7.2 at 28 to
+  47 pictures a second (18 on the CPU before), wallpaper, Control Center and blurs are right, no program crashed, and `isa.rs`
+  did FJCVTZS and `retab` in JavaScriptCore's code, so Safari's crash is gone. iOS is told 60 Hz at most there (`ios.rs::rate`).
+- **Pixels (Tensor), read from the code only, no tester yet**: Tensor G1 and G2 lack LRCPC2, PAC and JSCVT, so they had the same
+  crashes as the phones above. Their Mali-G78 lacks `shaderOutputLayer`: Auto goes on to PanVK's small floor. iDroid runs on
+  the Pixel 9a's Mali-G715 and the Pixel 10 and 11 Pro's PowerVR with the phone's own driver, and Androi has its patches for them
+  up to Dec 24. All libraries in the APK are aligned for 16 KB pages.
+- Still open: Moto G54's missing wallpaper and icons (PowerVR BXM, drawn by the CPU).

@@ -1521,7 +1521,9 @@ impl Ui {
         self.card(d, x, cy, cw, ch);
         if by_android { ch += 66.0; }
         for (i, l) in shown.iter().rev().enumerate() {
-            let ln = d.wrap(12.0, FontW::Medium, l, cw - 32.0).into_iter().next().unwrap_or_default();
+            // A long path is a word of its own that hid what came after it: only its last part is of use here.
+            let l: String = l.split(' ').map(|w| if w.starts_with('/') { w.trim_end_matches('/').rsplit('/').next().unwrap_or(w) } else { w }).collect::<Vec<_>>().join(" ");
+            let ln = d.wrap(12.0, FontW::Medium, &l, cw - 32.0).into_iter().next().unwrap_or_default();
             d.text(Layer::Over, x + 16.0, cy + 12.0 + i as f32 * 18.0, 12.0, FontW::Medium, rgba(if l.starts_with('$') { GREEN } else { INK }, 0.9), &ln);
         }
         let by2 = (cy + ch + 18.0).min(h - self.bottom - 60.0);
