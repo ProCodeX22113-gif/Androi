@@ -80,6 +80,7 @@ pub fn prepare(ipsw: std::fs::File, fetch: fn(&str) -> std::io::Result<Vec<u8>>)
 /// prep made them, in both places: on some phones /var is a real folder, not iOS's link to private/var.
 pub fn ready(root: &std::path::Path) -> Result<(), String> {
     install_drivers(root);
+    crate::sileo::launchctl(root);
     disable_daemons(root);
     if let Err(e) = prune_launchd(root) { prep_log(&format!("launchd jobs: not pruned ({e})")); }
     first_boot_done(root);

@@ -1,6 +1,6 @@
 #!/bin/bash
 # A push that changes this file starts a job with a fresh system; see .github/workflows/ios27.yml.
-# Last round: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
+# Last round: Sileo opened first, launchctl with a weak import; before: Sileo, ElleKit and the test's tweak on iOS 27; before: the GPU runtime of iDroid 4f4802b1, a CPU of ARMv8.2, whole words only
 # Programs of iOS 27 under androk, for .github/workflows/ios27.yml: from the smallest to launchd. Logs go to logs27/.
 if [ "$1" = wait ]; then # for a commit after this one, 25 minutes at most
   old=$(git rev-parse HEAD)
