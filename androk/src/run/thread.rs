@@ -253,20 +253,22 @@ fn set_nice(n: i32) {
 /// What the GPU host gives its own threads and those that carry the screen's frames.
 const FRAME_NICE: i32 = -8;
 /// This thread draws the screen's frames: it stays there, whatever iOS asks for it later.
-pub fn frame() {
+pub fn frame() { frame_thread(true) }
+/// `draws`: it does the frame's work, and does not only wait for a word of it.
+fn frame_thread(draws: bool) {
     FRAME.with(|f| f.set(true));
     THREADS.lock().unwrap().entry(port()).or_insert((unsafe { libc::gettid() }, None)).1 = Some(FRAME_NICE);
     set_nice(FRAME_NICE);
-    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); keep_to(false); }
+    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); if draws || fast_ones() > 2 { keep_to(false); } }
 }
 /// This thread hears from the GPU what is done, and the next frame waits for that: at an ordinary priority iOS 27's many programs
 /// kept it from a CPU for up to 40 ms on the Poco F7. A widget's or a daemon's stays with its program.
 pub fn hears_the_gpu() {
-    if !FRAME.with(|f| f.get()) && NICE_BASE.load(Relaxed) == 0 { frame(); }
+    if !FRAME.with(|f| f.get()) && NICE_BASE.load(Relaxed) == 0 { frame_thread(false); }
 }
 /// This thread of androk's own hands the whole program its events. A new thread has its creator's niceness: begun by one that does
 /// background work, it did that for good after all the rest. After iDroid's helper threads (GPL-3.0).
-pub fn helper() { set_nice(-6); }
+pub fn helper() { unpin(); set_nice(-6); }
 /// Asks the scheduler to run this thread where it is fast (a utilization floor, of 1024). A phone whose power
 /// service takes no performance hints (Poco F5) leaves the screen's threads on a small core when all are busy.
 /// 700 is about what a Pixel's gives them while frames run long (reims' frame_hint.hpp); all of a CPU would only heat.
@@ -339,14 +341,27 @@ fn aside(program: &str) -> bool {
     let name = program.rsplit('/').next().unwrap_or("");
     matches!(name, "BackgroundShortcutRunner" | "iconservicesagent") || program.contains(".appex/") && name.contains("Widget")
 }
-/// This thread, and those it starts, stay on the phone's slowest cores (a process that has one thread yet), or off them: where the
+/// Each core's top speed.
+fn speeds() -> &'static [Option<u32>] {
+    static S: std::sync::OnceLock<Vec<Option<u32>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| (0..64).map(|cpu| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok()).collect())
+}
+/// How many cores are not the slowest: two on a Helio G99, where every thread kept to them stands in line with the compositor.
+fn fast_ones() -> usize { faster(speeds(), &slowest(speeds())).len() }
+/// The cores this process's threads had before the first of them was kept to the fast ones.
+static ALL_CORES: std::sync::OnceLock<libc::cpu_set_t> = std::sync::OnceLock::new();
+/// Linux passes the cores that a thread is kept to on to those it starts: all that an app's main thread began, its workers too,
+/// shared the two fast cores of a G99 while six stood idle. System calls only, for a fork's child as well.
+pub fn unpin() {
+    if let Some(all) = ALL_CORES.get() { unsafe { libc::sched_setaffinity(0, std::mem::size_of_val(all), all); } }
+}
+/// This thread stays on the phone's slowest cores (with those it starts: a process that has one thread yet), or off them: where the
 /// scheduler takes no floor, the screen's threads ran on the 1.8 GHz cores of a Galaxy A36.
 fn keep_to(slow_ones: bool) {
-    let speed = |cpu: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok();
-    let speeds: Vec<_> = (0..64).map(speed).collect();
-    let mut cores = slowest(&speeds);
+    let speeds = speeds();
+    let mut cores = slowest(speeds);
     if cores.is_empty() { return; }
-    if !slow_ones { cores = faster(&speeds, &cores); }
+    if !slow_ones { cores = faster(speeds, &cores); }
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
         // Never on a core that the app keeps iOS off (Exynos 990's M5, where iOS's programs end the phone's own kernel).
@@ -355,6 +370,7 @@ fn keep_to(slow_ones: bool) {
         cores.retain(|&c| libc::CPU_ISSET(c, &may));
         if cores.is_empty() { return; }
         for c in cores { libc::CPU_SET(c, &mut set); }
+        if !slow_ones { ALL_CORES.get_or_init(|| may); }
         if libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) != 0 { log(&format!("androk: not kept to the {} cores: {}", if slow_ones { "slow" } else { "fast" }, std::io::Error::last_os_error())); }
     }
 }
@@ -476,7 +492,8 @@ fn spawn(r: Regs, port: u32, qos: u32, fixed: Option<i32>, held: bool, init: Box
         PORT.with(|p| p.set(port));
         s.tid.store(unsafe { libc::gettid() }, SeqCst);
         STOP.with(|c| c.set(Some(s)));
-        // Linux passes the maker's niceness on.
+        // Linux passes the maker's niceness on, and its cores.
+        unpin();
         NICE.with(|c| c.set(i32::MIN));
         {
             let mut t = THREADS.lock().unwrap();
@@ -710,6 +727,20 @@ mod tests {
             ("/System/Library/ExtensionKit/Extensions/WebContentExtension.appex/com.apple.WebKit.WebContent", 0x100, 0)] {
             assert_eq!(super::base_of(p, kind), n, "{p}");
         }
+    }
+    /// The affinity of a thread kept to some cores is not for the threads it starts.
+    #[test]
+    fn a_new_thread_has_all_cores() {
+        let cores = || unsafe { let mut s: libc::cpu_set_t = std::mem::zeroed(); libc::sched_getaffinity(0, std::mem::size_of_val(&s), &mut s); s };
+        let all = cores();
+        if unsafe { libc::CPU_COUNT(&all) } < 2 { return; }
+        std::thread::spawn(move || {
+            super::ALL_CORES.get_or_init(|| all);
+            let mut one: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+            unsafe { libc::CPU_SET((0..1024).find(|&c| libc::CPU_ISSET(c, &all)).unwrap(), &mut one); libc::sched_setaffinity(0, std::mem::size_of_val(&one), &one); }
+            let (before, after) = std::thread::spawn(move || { let b = cores(); super::unpin(); (b, cores()) }).join().unwrap();
+            assert!(unsafe { libc::CPU_EQUAL(&before, &one) && libc::CPU_EQUAL(&after, &all) });
+        }).join().unwrap();
     }
     #[test]
     fn the_slow_cores_are_for_work_nobody_waits_for() {

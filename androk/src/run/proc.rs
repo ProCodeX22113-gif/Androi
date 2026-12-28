@@ -269,6 +269,7 @@ fn spawn(a: [u64; 8], host: impl Fn(&[u8]) -> Result<std::path::PathBuf, i32>, f
         return Ok(0);
     }
     // The child (or this process with SETEXEC): system calls only from here.
+    super::thread::unpin();
     unsafe {
         libc::chdir(dir.as_ptr());
         for act in &acts {

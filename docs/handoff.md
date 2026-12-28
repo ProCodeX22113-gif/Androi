@@ -333,6 +333,11 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
   4f4802b1 since then (before, the host was of 25 December and ten patches were missing). The Shared pool stays off (`--no-pool`):
   androk maps no pool blocks yet. Not measured on a phone.
+- **G99: backboardd's threads waited 157 to 322 ms of each second for a CPU, the GPU was 44 % busy**: its power service has no hint
+  sessions and its kernel refuses the scheduler floor, so `keep_to` keeps the screen's threads on the fast cores, and it has two. Linux
+  passes that on to each thread they start, so an app's workers were on those two as well. New threads get all cores back (`unpin`),
+  and where fewer than three cores are fast only the threads that draw are kept to them. Same for every phone without the floor
+  (Galaxy A36). Not measured on a phone.
 - **iOS's picture froze after a few screen locks (all phones with the display link)**: a layer that goes with its window never gives
   its last picture back, so the GPU host was one of its eight buffers short after each lock ("held" in `gpu-host.log`).
   `display.rs` gives back what is on the layer itself (`ON_LAYER`).

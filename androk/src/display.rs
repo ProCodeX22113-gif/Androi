@@ -139,6 +139,8 @@ fn note_rate(asked: u64, now: u64) {
 }
 
 fn show_swaps() {
+    #[cfg(target_arch = "aarch64")]
+    crate::run::thread::unpin(); // it mostly waits, and the compositor's thread started it
     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) }; // this thread
     let (mut on_host, mut held) = (false, 0);
     let mut owed = vec![]; // the signals of the swap on the glass
