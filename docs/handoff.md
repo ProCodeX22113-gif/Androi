@@ -341,6 +341,8 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   frames that use it are done; backboardd's next frame waited for the display's signal, and `gpu::swap` waited behind the ring for its turn to give it.
   Now only calls that never wait for the GPU use the ring (`is_quick` in `gpu.rs`). iDroid's `is_long_blocking_call` leaves `Free` on its ring too.
   The G99's freeze was the other one, "froze after a few screen locks" below: build 186bd3d, 4 to 8 of 8 buffers "held", one more after each lock.
+  Seen on a phone too (Poco F7, iOS 18.7.2, build b55c7ae, which has the ring and not the fix): at 116 pictures a second backboardd's `RgfxSlabs`
+  thread was in `rgfxKextRelease` (0x102) and its frame in `rgfxRingDoorbell:`, for 7 s, until iOS was stopped; touches still came.
   `gpu-host1.log` in ios27-logs is an old one from the cache, `gpu-host1.log.gz` is the run's.
 - **Weak GPUs, iOS 27.3** (Galaxy A36, Snapdragon 6 Gen 3, Adreno 710, 120 Hz chosen): 7.1 ms of GPU a picture, 10.9 for the slowest tenth, so
   187 to 222 of 240 pictures were late, 20 to 55 a second. iOS 27 gets 60 Hz at most there (`fastest`). iDroid's patches of 28 December that let
