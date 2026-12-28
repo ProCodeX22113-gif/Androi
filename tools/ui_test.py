@@ -830,12 +830,12 @@ def wallpaper():
     out = subprocess.run(["rust/target/release/androi-ipa", "wallpaper", "test.tendies", ROOT], check=True, capture_output=True, text=True).stdout
     db = sqlite3.connect(f"{ROOT}/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")
     tables = ("poster", "posterAttributes", "posterRoleMembership")
-    say("schema", [r[0] for r in db.execute("SELECT sql FROM sqlite_master")])
-    say("before", {t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables})
+    say("schema " + str([r[0] for r in db.execute("SELECT sql FROM sqlite_master")]))
+    say("before " + str({t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables}))
     with db:
         for l in out.splitlines():
             db.execute(l)
-    say("after", {t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables})
+    say("after " + str({t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables}))
     db.close()
 
 
