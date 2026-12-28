@@ -53,7 +53,7 @@ fn files(dir: &Path) -> Vec<std::path::PathBuf> {
 /// records that it was done.
 /// Code changes by address, for iOS 18.7.2 (22H124): (address, the word there, the word put in).
 /// Applied at every boot, by its first process (each one is checked against its word, so done ones stay).
-const CODE: [(u64, u32, u32); 29] = [
+const CODE: [(u64, u32, u32); 30] = [
     // QuartzCore: the function that waits for an IOAcceleratorES service tries 300 times, 0.1 s
     // apart, and backboardd calls it again and again: with no GPU (the CPU renderer) the boot
     // bar never ends. Its "tried enough" test (cset w8, hi) becomes mov w8, #1: one look.
@@ -121,6 +121,10 @@ const CODE: [(u64, u32, u32); 29] = [
     // it) stays public.png, which is in the registers already. After iDroid's cache.go.
     (0x1_90da_b5f8, 0x5400_0261, 0x1400_0013),
     (0x1_90e1_057c, 0xb500_0268, 0x1400_0013),
+    // RenderBox (SwiftUI's drawing), ColorMode::pixel_format: a picture with more colours than sRGB takes the formats of the
+    // older iPhones (mostly half floats, which a GPU blends itself), not the XR ones (550 to 555, "is the GPU older": b.lo, now
+    // always). Those must be blended in the shader, and PanVK drew the Dynamic Island's flashlight pink or red with them.
+    (0x2_13e4_f930, 0x5400_0103, 0x1400_0008),
 ];
 
 /// The words of the cache at [addr, addr + size), from its files.

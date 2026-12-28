@@ -145,9 +145,18 @@ fn released(generation: u32, seq: u32, fence: i32) {
     if fence >= 0 { unsafe { libc::close(fence) }; }
 }
 
+/// The frames on the layer (the host's number and theirs), until SurfaceFlinger gives them back or the layer goes: it says
+/// nothing of the picture that was on a layer that is gone with its window. The host was a buffer short after each screen
+/// lock, and out of all eight after five: iOS's picture froze.
+static ON_LAYER: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+
+/// Whether the frame was still on the layer: each is given back once.
+fn off_layer(all: &mut Vec<(u32, u32)>, frame: (u32, u32)) -> bool { all.iter().position(|f| *f == frame).map(|i| all.swap_remove(i)).is_some() }
+
 extern "C" fn on_release(ctx: *mut c_void, fence: i32) {
     let (generation, seq) = *unsafe { Box::from_raw(ctx as *mut (u32, u32)) };
-    released(generation, seq, fence);
+    let was = off_layer(&mut ON_LAYER.lock().unwrap(), (generation, seq));
+    if was { released(generation, seq, fence); } else if fence >= 0 { unsafe { libc::close(fence) }; }
 }
 
 /// A frame the host asks the glass time of. Where it also asks how long the picture took to be
@@ -229,6 +238,7 @@ fn apply(s: &mut State, frame: Option<Frame>) {
             let sent = if f.flags & MEASURE != 0 && (f.fence < 0 || drawn >= 0) { mono_ns() } else { 0 };
             (a.on_complete)(t, Box::into_raw(Box::new(Timed { generation, seq: f.seq, sent, drawn })) as *mut c_void, on_complete);
         }
+        ON_LAYER.lock().unwrap().push((generation, f.seq));
         (a.buffer)(t, l.control, f.buffer, f.fence, Box::into_raw(Box::new((generation, f.seq))) as *mut c_void, on_release);
     }
     // The layer's look goes only where it changed. A transaction of nothing but one layer's buffer
@@ -270,7 +280,12 @@ fn put_on(which: usize, window: *mut c_void, w: i32, h: i32) {
 fn attach(window: *mut c_void, w: i32, h: i32) {
     let Some(a) = api() else { return };
     let mut s = ST.lock().unwrap();
-    if let Some(l) = s.layer.take() { (a.release)(l.control); (a.release)(l.parent); }
+    if let Some(l) = s.layer.take() {
+        (a.release)(l.control);
+        (a.release)(l.parent);
+        let left = std::mem::take(&mut *ON_LAYER.lock().unwrap());
+        for (generation, seq) in left { released(generation, seq, -1); }
+    }
     s.on_screen = None;
     if !window.is_null() {
         let parent = (a.from_window)(window, c"Androi iOS host".as_ptr());
