@@ -273,3 +273,4 @@ Das Hintergrundbild ist auf dem iOS-Sperrbildschirm
 iOS hat das Hintergrundbild nicht angenommen
 Dieses Hintergrundbild ist beschädigt
 Dieses Hintergrundbild ist zu groß
+Tendies importieren

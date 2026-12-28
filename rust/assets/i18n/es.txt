@@ -273,3 +273,4 @@ El fondo está en la pantalla bloqueada de iOS
 iOS no aceptó el fondo
 Este fondo está dañado
 Este fondo es demasiado grande
+Importar tendies

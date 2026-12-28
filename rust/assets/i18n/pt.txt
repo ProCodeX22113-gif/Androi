@@ -273,3 +273,4 @@ O papel de parede está na Tela Bloqueada do iOS
 O iOS não aceitou o papel de parede
 Este papel de parede está danificado
 Este papel de parede é grande demais
+Importar tendies

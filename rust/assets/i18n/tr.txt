@@ -273,3 +273,4 @@ Duvar kâğıdı iOS Kilit Ekranı’nda
 iOS duvar kâğıdını kabul etmedi
 Bu duvar kâğıdı hasarlı
 Bu duvar kâğıdı çok büyük
+Tendies içe aktar

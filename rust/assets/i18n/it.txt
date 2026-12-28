@@ -273,3 +273,4 @@ Lo sfondo è sulla schermata di blocco di iOS
 iOS non ha accettato lo sfondo
 Questo sfondo è danneggiato
 Questo sfondo è troppo grande
+Importa tendies

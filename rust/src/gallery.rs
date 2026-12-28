@@ -110,6 +110,33 @@ pub fn download(item: &Item) {
     });
 }
 
+/// A file of the user's own, applied at once. It has the number 0, which none in the list has.
+pub fn import(from: std::fs::File, root: PathBuf) {
+    {
+        let mut s = SHELF.lock().unwrap();
+        if s.getting.contains(&0) { return; }
+        s.getting.push(0);
+    }
+    std::thread::spawn(move || {
+        let part = file(0).with_extension("part");
+        let end = copy(from, &part).and_then(|()| std::fs::rename(&part, file(0)).map_err(|e| e.to_string()));
+        SHELF.lock().unwrap().getting.retain(|g| *g != 0);
+        match end {
+            Ok(()) => apply(0, root),
+            Err(e) => { let _ = std::fs::remove_file(&part); SHELF.lock().unwrap().news = Some(e); }
+        }
+    });
+}
+
+fn copy(from: std::fs::File, to: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let text = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(folder()).map_err(text)?;
+    let n = std::io::copy(&mut from.take(crate::tendies::MAX + 1), &mut std::fs::File::create(to).map_err(text)?).map_err(text)?;
+    if n > crate::tendies::MAX { return Err("This wallpaper is too large".into()); }
+    crate::tendies::check(&std::fs::File::open(to).map_err(text)?)
+}
+
 /// Forgets that it was applied: one that was deleted in iOS can be had again.
 pub fn forget() { let _ = std::fs::remove_file(folder().join("applied")); }
 

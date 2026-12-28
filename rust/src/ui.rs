@@ -276,7 +276,7 @@ impl Scroll {
 // ---------- App state ----------
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Action { Language, SetLanguage(Option<usize>), Next, Back, Recheck, LiftLimit, AboutPhone, DevOptions, ShareAdb, Download, Get(usize), PauseDownload, CancelDownload, Import, Finish, Tab(usize), Toggle(usize), Serial, ShareLogs, CheckUpdate, RedoSetup, Source, ImportIpa, Wallpapers, Search, SearchAll, Wallpaper(u32), Sileo, WifiName, DeleteFirmware, Yes, CloseDialog, ExpandBar, Start, Prepare, CloseBoot, Hide, Resume, Root, RootCheck, RootBest, RootCpu(usize), RootGpu(usize), RootLimit, RootApps, ImportDriver, RemoveDriver, RemovePasscode, ClosePanel, Renderer(bool), Refresh(u32), Smooth(u32), Pick(Pick), Choose(Pick, usize), DriverMode, None }
+pub enum Action { Language, SetLanguage(Option<usize>), Next, Back, Recheck, LiftLimit, AboutPhone, DevOptions, ShareAdb, Download, Get(usize), PauseDownload, CancelDownload, Import, Finish, Tab(usize), Toggle(usize), Serial, ShareLogs, CheckUpdate, RedoSetup, Source, ImportIpa, Wallpapers, ImportWallpaper, Search, SearchAll, Wallpaper(u32), Sileo, WifiName, DeleteFirmware, Yes, CloseDialog, ExpandBar, Start, Prepare, CloseBoot, Hide, Resume, Root, RootCheck, RootBest, RootCpu(usize), RootGpu(usize), RootLimit, RootApps, ImportDriver, RemoveDriver, RemovePasscode, ClosePanel, Renderer(bool), Refresh(u32), Smooth(u32), Pick(Pick), Choose(Pick, usize), DriverMode, None }
 
 /// Actions that need a yes before they run, because they delete or replace something.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -531,7 +531,7 @@ impl Ui {
         if let Some(w) = crate::android::searched() { self.words = w.trim().into(); self.scroll[PAGE_WALLPAPERS].y = 0.0; }
         #[cfg(target_os = "android")]
         if let Some(uri) = crate::android::picked_ipa() {
-            match crate::android::open_uri(&uri) { Some(f) => crate::ipa::import(f, self.ipa_to.take().unwrap_or(firmware::current())), None => self.toast("This file cannot be read") }
+            match crate::android::open_uri(&uri) { Some(f) if self.screen == Screen::Wallpapers => crate::gallery::import(f, crate::ios::root()), Some(f) => crate::ipa::import(f, self.ipa_to.take().unwrap_or(firmware::current())), None => self.toast("This file cannot be read") }
         }
         // The launcher's "Settings" shortcut: open the Settings tab, iOS keeps running.
         #[cfg(target_os = "android")]
@@ -918,6 +918,11 @@ impl Ui {
                 self.scroll[PAGE_WALLPAPERS].y = 0.0;
                 self.nav(Screen::Wallpapers, self.tab, Nav::Grow);
                 crate::gallery::open();
+            }
+            Action::ImportWallpaper if !crate::ios::prepared() => self.toast("Prepare iOS first, under Firmware"),
+            Action::ImportWallpaper => {
+                #[cfg(target_os = "android")]
+                crate::android::pick_ipa();
             }
             Action::SearchAll => { self.words.clear(); crate::gallery::open(); }
             Action::Search => {
@@ -1745,7 +1750,13 @@ impl Ui {
         }
         let sy = self.scroll[PAGE_WALLPAPERS].y;
         let (x, w) = (16.0, self.w - 32.0);
-        let y = self.back_row(d, self.top + 14.0 - sy);
+        let y = self.top + 14.0 - sy;
+        let c = rgba(GREEN, 1.0 - 0.5 * self.pressed(Action::ImportWallpaper).clamp(0.0, 1.0));
+        let tw = d.measure(17.0, FontW::Medium, "Import tendies");
+        d.text(Layer::Scene, self.w - 20.0 - tw, y + 1.0, 17.0, FontW::Medium, c, "Import tendies");
+        d.icon(Layer::Scene, "file-up", self.w - 48.0 - tw, y + 1.0, 20.0, c);
+        self.hit(self.w - 58.0 - tw, y - 10.0, tw + 58.0, 44.0, Action::ImportWallpaper);
+        let y = self.back_row(d, y);
         let mut y = self.title(d, y, "Wallpapers", "From cowabun.ga, made by its users. Needs internet.");
         pill(d, x, y, w, 44.0, 22.0, 0x2C2C2E, self.pressed(Action::Search));
         d.icon(Layer::Over, "search", x + 14.0, y + 12.0, 20.0, rgba(MUTED, 1.0));

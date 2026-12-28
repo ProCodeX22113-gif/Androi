@@ -8,7 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 const STORE: &str = "private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61";
-const MAX: u64 = 500 << 20;
+pub const MAX: u64 = 500 << 20;
 
 /// PosterBoard's database, there once iOS has run.
 pub fn database(root: &Path) -> Option<PathBuf> { Some(root.join(STORE).join("PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")).filter(|p| p.exists()) }
@@ -30,13 +30,13 @@ fn place(name: &str) -> Option<(String, String, String)> {
 
 pub fn is(all: &[zip::Member]) -> bool { all.iter().any(|m| place(&m.name).is_some()) }
 
-/// Puts the file's wallpapers beside the user's: their folders, and what to do in the database. iOS must not run.
-pub fn install(file: &File, root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), String> {
-    let text = |e: std::io::Error| e.to_string();
+type Found = BTreeMap<(String, String), Vec<(zip::Member, String)>>;
+
+/// The files of each wallpaper in it, by its extension and folder.
+fn read(file: &File) -> Result<Found, String> {
     let damaged = || "This wallpaper is damaged".to_string();
-    let all = zip::members(file).map_err(|_| damaged())?;
-    let mut found: BTreeMap<(String, String), Vec<(&zip::Member, String)>> = BTreeMap::new();
-    for m in all.iter().filter(|m| !m.name.ends_with('/')) {
+    let mut found = Found::new();
+    for m in zip::members(file).map_err(|_| damaged())?.into_iter().filter(|m| !m.name.ends_with('/')) {
         let Some((ext, folder, rest)) = place(&m.name) else { continue };
         if m.name.split('/').any(|p| matches!(p, "" | "." | "..")) || !ext.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)) { return Err(damaged()); }
         found.entry((ext, folder)).or_default().push((m, rest));
@@ -45,6 +45,16 @@ pub fn install(file: &File, root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), 
     found.retain(|_, files| files.iter().any(|f| f.1.starts_with("versions/")));
     if found.is_empty() { return Err(damaged()); }
     if found.values().flatten().map(|f| f.0.size).sum::<u64>() > MAX { return Err("This wallpaper is too large".into()); }
+    Ok(found)
+}
+
+/// Whether `install` can use it.
+pub fn check(file: &File) -> Result<(), String> { read(file).map(|_| ()) }
+
+/// Puts the file's wallpapers beside the user's: their folders, and what to do in the database. iOS must not run.
+pub fn install(file: &File, root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), String> {
+    let text = |e: std::io::Error| e.to_string();
+    let found = read(file)?;
     let mut random = vec![0u8; 16 * found.len() + 2];
     std::io::Read::read_exact(&mut File::open("/dev/urandom").map_err(text)?, &mut random).map_err(text)?;
     // iOS's own are below 9999.
@@ -124,7 +134,7 @@ mod tests {
         put(&[(&format!("{c}Extensions/com.x/descriptors/A/versions/1/x"), b""), (&format!("{c}PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"), b"")]).unwrap();
         assert!(store.join("com.x/configurations").exists() && database(&root).is_none());
         for bad in ["descriptors/A/versions/../../../../x", "descriptors/A/readme", "Payload/X.app/X", "Extensions/a'b/descriptors/A/versions/0/x"] {
-            assert!(put(&[(bad, b"")]).unwrap_err().contains("damaged"), "{bad}");
+            assert!(check(&zipped(&[(bad, b"")])).is_err() && put(&[(bad, b"")]).unwrap_err().contains("damaged"), "{bad}");
         }
         undo(&made);
         assert!(!made[0].exists());

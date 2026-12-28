@@ -273,3 +273,4 @@ Le fond d’écran est sur l’écran verrouillé d’iOS
 iOS n’a pas accepté le fond d’écran
 Ce fond d’écran est endommagé
 Ce fond d’écran est trop volumineux
+Importer un tendies
