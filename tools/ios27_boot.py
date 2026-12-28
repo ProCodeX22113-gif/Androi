@@ -31,6 +31,19 @@ d["EnhancedBackgroundContrastEnabled"] = True
 plistlib.dump(d, open(less, "wb"), fmt=plistlib.FMT_BINARY)
 
 
+# A wallpaper as the app applies it, once an earlier round has made PosterBoard's database.
+posters = sys.argv[2] + "/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"
+def chosen(when):
+    import sqlite3
+    if not os.path.exists(posters): return print("wallpaper", when, "no database", flush=True)
+    db = sqlite3.connect(posters)
+    print("wallpaper", when, {t: db.execute(f"SELECT * FROM {t} WHERE roleId = 'PRPosterRoleLockScreen'").fetchall() for t in ("posterAttributes", "posterRoleMembership")}, flush=True)
+    db.close()
+if os.path.exists(posters):
+    try: ui.wallpaper()
+    except Exception as e: print("wallpaper:", repr(e), flush=True)
+chosen("before")
+
 host, gpu = ui.gpu_host(1)
 screen, t0, seen = ui.Screen(), time.monotonic(), 0
 lenses = ui.Lenses()
@@ -67,6 +80,7 @@ if host and host.poll() is None:
     time.sleep(5)
 if p.poll() is None:
     # lavapipe draws a few pictures a second: iOS goes on drawing, so a step ends by its limit.
+    chosen("while iOS runs")
     screen.tilt()  # the wallpaper follows it, as far as it can
     screen.shot("tilted")
     ui.step(screen, p, "unlock", 207, 892, 207, 300, quiet=10, limit=40)
@@ -101,6 +115,7 @@ if p.poll() is None:
             ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     watch(end)
 ui.stop(p)
+chosen("after")
 # What iOS 27 has for depth in wallpapers: its feature switches, and the models that are on the system image.
 import glob, plistlib, re
 root = sys.argv[2]

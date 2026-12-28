@@ -826,10 +826,10 @@ def wallpaper():
     """What the app's page of wallpapers does when one is applied (rust/src/gallery.rs): iOS starts with it."""
     import sqlite3
     url = "https://raw.githubusercontent.com/SerStars/nugget-wallpapers/main/wallpapers/custom/RollingHills.tendies"
+    tables = ("poster", "posterAttributes", "posterRoleMembership")
     subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", "test.tendies", url], check=True)
     out = subprocess.run(["rust/target/release/androi-ipa", "wallpaper", "test.tendies", ROOT], check=True, capture_output=True, text=True).stdout
     db = sqlite3.connect(f"{ROOT}/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")
-    tables = ("poster", "posterAttributes", "posterRoleMembership")
     say("schema " + str([r[0] for r in db.execute("SELECT sql FROM sqlite_master")]))
     say("before " + str({t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables}))
     with db:
