@@ -211,6 +211,11 @@ impl Builder {
                     ("effective-production-status-sep", 1), ("effective-security-mode-ap", 1), ("effective-security-mode-sep", 1)] { props.set(k, u32d(v)); }
             }
             "product" => for (k, v) in crate::display::screen().product() { props.set(k, data(&v.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>())); },
+            // The iPhone 18 Pro's display is brighter than white for HDR pictures, Androi's is not: iOS darkened all else beside them.
+            // After iDroid's registry.go. The XR's tree has neither of the two.
+            "backlight" => for k in ["EDRPotentialHeadroom", "EDRReferenceHeadroom"] {
+                if matches!(props.get(k), Some(V::Data(d)) if d.len() == 4 && u32::from_le_bytes(d[..].try_into().unwrap()) > 1 << 16) { props.set(k, u32d(1 << 16)); }
+            },
             // One Data volume holds everything: no separate User volume to announce.
             "filesystems" => props.del("e-apfs"),
             // The always-on display: iOS 27 draws its pictures into the panel's own memory (CAFlipBook), which nothing shows here. With it

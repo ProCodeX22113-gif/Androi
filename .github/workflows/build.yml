@@ -260,6 +260,7 @@ jobs:
       ANDROK_TRACE_FOR: ${{ inputs.trace }}
       ANDROK_NOPAC: ${{ matrix.nopac }}
       ANDROI_CPU_ICONS: ${{ matrix.icons }}
+      ANDROI_SYSTEM_ENV: ${{ matrix.env }}
       ANDROK_DUMP_FOR: ${{ inputs.dump }}
     steps:
       - uses: actions/checkout@v4
