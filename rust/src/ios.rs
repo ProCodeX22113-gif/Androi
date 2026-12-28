@@ -483,9 +483,10 @@ static GPU: Mutex<Option<std::process::Child>> = Mutex::new(None);
 /// The phone's GPU, as its own driver names it (lib.rs).
 pub static GPU_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// On an Adreno 710 (Galaxy A36, iOS 27.3) Turnip left whole tiles of the wallpaper black. There it draws straight into memory, with no
-/// tiles and no compression: iDroid's "Sysmem Fallback".
-fn turnip_env(gpu: &str) -> Option<&'static str> { gpu.ends_with(" 710").then_some("TU_DEBUG=sysmem,noubwc") }
+/// Turnip without compressed pictures (UBWC), iDroid's "Safe": with them parts of iOS's screen flickered, as what one driver writes
+/// compressed another reads wrong (its docs/gpu/adreno-740-turnip.md). On an Adreno 710 (Galaxy A36, iOS 27.3) whole tiles of the
+/// wallpaper were black too: there it draws straight into memory, iDroid's "Sysmem Fallback".
+fn turnip_env(gpu: &str) -> &'static str { if gpu.ends_with(" 710") { "TU_DEBUG=sysmem,noubwc" } else { "TU_DEBUG=noubwc" } }
 
 /// Starts the GPU's host (androgpu/reims: gpu-host, beside androk among the app's native
 /// libraries) and waits for its socket, which it opens once it has a device. None: no host in
@@ -725,7 +726,8 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
             if small { cmd.args(["--env", "M2V_SMALL_FLOOR=1"]); }
         }
         let turnip_lib = lib.as_ref().is_some_and(|(_, l)| l == "libvulkan_freedreno.so") || what.contains("Turnip");
-        if let Some(env) = turnip_env(GPU_NAME.get().map_or("", |n| n)).filter(|_| turnip_lib) {
+        if turnip_lib {
+            let env = turnip_env(GPU_NAME.get().map_or("", |n| n));
             line(&format!("Turnip with {env}"));
             cmd.args(["--env", env]);
         }
@@ -1086,7 +1088,7 @@ mod tests {
         assert_eq!((w.len(), &w[..5], w[9], w[10]), (18, &[u32::from_le_bytes(*b"IDNT"), 5, 1, u32::from_le_bytes([10, 20, 30, 40]), 29][..], 14, u32::from_le_bytes(*b"by.U")));
         assert_eq!(super::network_words("0 0 0.0.0.0/0 0.0.0.0 0 0 0 ").unwrap()[1], 0);
         assert_eq!(super::network_words(""), None);
-        assert_eq!((super::turnip_env("Adreno (TM) 710"), super::turnip_env("Adreno (TM) 725"), super::turnip_env("")), (Some("TU_DEBUG=sysmem,noubwc"), None, None));
+        assert_eq!((super::turnip_env("Adreno (TM) 710"), super::turnip_env("Adreno (TM) 825"), super::turnip_env("")), ("TU_DEBUG=sysmem,noubwc", "TU_DEBUG=noubwc", "TU_DEBUG=noubwc"));
         assert_eq!((super::meter_line(60, 1004, "Turnip"), super::meter_line(0, 1000, "")), ("60 FPS · Turnip".into(), "Still · CPU".into()));
         assert_eq!((super::short_name("the phone's driver, Vulkan 1.3 adapter"), super::short_name("driver Turnip v26")), ("System".into(), "Turnip v26".into()));
         assert_eq!(super::short_name("PanVK"), "PanVK".to_string());

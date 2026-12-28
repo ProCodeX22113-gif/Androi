@@ -354,3 +354,4 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
 - Settings > Wallpapers (`gallery.rs`, `Ui::wallpapers`): list and previews from github.com/SerStars/nugget-wallpapers (the site cowabun.ga), kept in `data_dir/wallpapers`. Only the first frame of a preview GIF is downloaded.
 - Apply (`tendies.rs`): the files go to PosterBoard's `configurations`, and `SELECTED` moves to them in its SQLite database through Android's own SQLite (`MainActivity.sqlite`). Only while iOS is stopped; otherwise at the next start (`gallery::settle`).
 - Test without a phone: a `ui-wallpaper` job with two boots (`ui_test.py`, `wallpaper()`).
+- **Glitches with Turnip (Poco F7, Adreno 825, iOS 18.7.2, build d42cf9a)**: the Dynamic Island and more flickered. Turnip ran with UBWC; iDroid runs it with `TU_DEBUG=noubwc` everywhere, and so does Androi now (`ios.rs::turnip_env`). Not confirmed on the phone yet.
