@@ -119,7 +119,8 @@ pub fn unpack_if_udif(path: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result
                 0x8000_0007 => {
                     let mut comp = vec![0u8; c.comp_len as usize];
                     f.read_exact_at(&mut comp, data_fork_off + c.comp_off)?;
-                    let dec = lzfse_rust::decode_bytes(&comp)
+                    let mut dec = Vec::new();
+                    lzfse_rust::decode_bytes(&comp, &mut dec)
                         .map_err(|e| bad(format!("UDIF: LZFSE decode failed: {e}")))?;
                     out.seek(SeekFrom::Start(out_off))?;
                     out.write_all(&dec)?;
@@ -170,11 +171,14 @@ fn pick_partition<'a>(f: &File, data_fork_off: u64, parts: &'a [Partition]) -> R
                 0x8000_0007 => {
                     let mut comp = vec![0u8; c.comp_len as usize];
                     if f.read_exact_at(&mut comp, data_fork_off + c.comp_off).is_ok() {
-                        lzfse_rust::decode_bytes(&comp).ok().map(|d| {
-                            let n = d.len().min(head.len());
-                            head[..n].copy_from_slice(&d[..n]);
-                            n
-                        })
+                        {
+                            let mut d = Vec::new();
+                            lzfse_rust::decode_bytes(&comp, &mut d).ok().map(|_| {
+                                let n = d.len().min(head.len());
+                                head[..n].copy_from_slice(&d[..n]);
+                                n
+                            })
+                        }
                     } else {
                         None
                     }
