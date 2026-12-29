@@ -552,23 +552,99 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
             if sfsize == 0 { continue; }
             get(b, sfoff, 24)?;
             let s = sfoff as usize;
-            let (version, page_size, count, value_add) = (le32(b, s), le32(b, s + 4) as u64, le32(b, s + 8) as u64, le64(b, s + 16));
-            if version != 5 { return Err(format!("slide info v{version} not handled")); }
-            get(b, sfoff + 24, count * 2)?;
-            for page in 0..count {
-                let start = u16::from_le_bytes([b[s + 24 + page as usize * 2], b[s + 25 + page as usize * 2]]);
-                if start == 0xFFFF { continue; }
-                let mut loc = foff + page * page_size + start as u64;
-                loop {
-                    get(b, loc, 8)?;
-                    let raw = le64(b, loc as usize);
-                    let (offset, next) = (raw & ((1 << 34) - 1), (raw >> 52) & 0x7FF);
-                    if limit != 0 && offset >= limit && raw >> 34 == 0 { twice += 1; if twice >= HALF { return Err(BROKEN.into()); } }
-                    let v = if raw >> 63 != 0 { value_add + offset } else { (value_add + offset) | ((raw >> 34) & 0xFF) << 56 };
-                    b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
-                    rebases += 1;
-                    if next == 0 { break; }
-                    loc += next * 8;
+            let version = le32(b, s);
+            match version {
+                2 => {
+                    get(b, sfoff, 40)?;
+                    let page_size = le32(b, s + 4) as u64;
+                    let starts_off = le32(b, s + 8) as u64;
+                    let starts_cnt = le32(b, s + 12) as u64;
+                    let extras_off = le32(b, s + 16) as u64;
+                    let delta_mask = le64(b, s + 24);
+                    let value_add = le64(b, s + 32);
+                    let value_mask = !delta_mask;
+                    let delta_shift = delta_mask.trailing_zeros();
+                    get(b, sfoff + starts_off, starts_cnt * 2)?;
+                    let mut walk_v2 = |mut loc: u64| -> Result<(), String> {
+                        loop {
+                            get(b, loc, 8)?;
+                            let raw = le64(b, loc as usize);
+                            let delta = (raw & delta_mask) >> delta_shift;
+                            let mut v = raw & value_mask;
+                            if v != 0 { v = v.wrapping_add(value_add); }
+                            b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
+                            rebases += 1;
+                            if delta == 0 { break; }
+                            loc += delta * 4;
+                        }
+                        Ok(())
+                    };
+                    for page in 0..starts_cnt {
+                        let p = (sfoff + starts_off + page * 2) as usize;
+                        let entry = u16::from_le_bytes([b[p], b[p + 1]]);
+                        if entry == 0xFFFF { continue; }
+                        if entry & 0x8000 != 0 {
+                            let mut ei = (entry & 0x3FFF) as u64;
+                            loop {
+                                get(b, sfoff + extras_off + ei * 2, 2)?;
+                                let ep = (sfoff + extras_off + ei * 2) as usize;
+                                let ex = u16::from_le_bytes([b[ep], b[ep + 1]]);
+                                walk_v2(foff + page * page_size + ((ex & 0x3FFF) as u64) * 4)?;
+                                if ex & 0x8000 != 0 { break; }
+                                ei += 1;
+                            }
+                        } else {
+                            walk_v2(foff + page * page_size + (entry as u64) * 4)?;
+                        }
+                    }
+                }
+                3 => {
+                    let (page_size, count, auth_add) = (le32(b, s + 4) as u64, le32(b, s + 8) as u64, le64(b, s + 16));
+                    get(b, sfoff + 24, count * 2)?;
+                    for page in 0..count {
+                        let start = u16::from_le_bytes([b[s + 24 + page as usize * 2], b[s + 25 + page as usize * 2]]);
+                        if start == 0xFFFF { continue; }
+                        let mut loc = foff + page * page_size + start as u64;
+                        loop {
+                            get(b, loc, 8)?;
+                            let raw = le64(b, loc as usize);
+                            let next = (raw >> 51) & 0x7FF;
+                            let v = if raw >> 63 != 0 {
+                                auth_add.wrapping_add(raw & 0xFFFF_FFFF)
+                            } else {
+                                (raw & ((1u64 << 43) - 1)) | (((raw >> 43) & 0xFF) << 56)
+                            };
+                            b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
+                            rebases += 1;
+                            if next == 0 { break; }
+                            loc += next * 8;
+                        }
+                    }
+                }
+                5 => {
+                    let (page_size, count, value_add) = (le32(b, s + 4) as u64, le32(b, s + 8) as u64, le64(b, s + 16));
+                    get(b, sfoff + 24, count * 2)?;
+                    for page in 0..count {
+                        let start = u16::from_le_bytes([b[s + 24 + page as usize * 2], b[s + 25 + page as usize * 2]]);
+                        if start == 0xFFFF { continue; }
+                        let mut loc = foff + page * page_size + start as u64;
+                        loop {
+                            get(b, loc, 8)?;
+                            let raw = le64(b, loc as usize);
+                            let (offset, next) = (raw & ((1 << 34) - 1), (raw >> 52) & 0x7FF);
+                            if limit != 0 && offset >= limit && raw >> 34 == 0 { twice += 1; if twice >= HALF { return Err(BROKEN.into()); } }
+                            let v = if raw >> 63 != 0 { value_add + offset } else { (value_add + offset) | ((raw >> 34) & 0xFF) << 56 };
+                            b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
+                            rebases += 1;
+                            if next == 0 { break; }
+                            loc += next * 8;
+                        }
+                    }
+                }
+                _ => {
+                    let msg = format!("slide info v{version} not handled");
+                    log(&format!("androk: cache {msg}"));
+                    return Err(msg);
                 }
             }
         }
