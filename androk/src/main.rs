@@ -133,8 +133,14 @@ fn main() {
         if std::env::var("ANDROI_CPU_ICONS").is_ok_and(|v| v == "1") && rest.first().is_some_and(|p| p.ends_with("/iconservicesagent")) { std::env::remove_var("ANDROI_GPU"); }
         // Ask the GPU host for its device now, outside the kernel lock (IOKit asks under it).
         let _ = gpu::present();
+        let log_file = log.clone();
         let r = run::run(run::Options { root: root.into(), trace, log, argv: rest, argv0, env, shm, task, kind });
-        if let Err(e) = r { use std::io::Write; let _ = writeln!(std::io::stderr(), "androk: {e}"); std::process::exit(1); }
+        if let Err(e) = r {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "androk: {e}");
+            if let Some(lp) = log_file { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(lp) { let _ = writeln!(f, "[{}] androk: fatal: {e}", std::process::id()); } }
+            std::process::exit(1);
+        }
     }
     #[cfg(not(target_arch = "aarch64"))]
     {

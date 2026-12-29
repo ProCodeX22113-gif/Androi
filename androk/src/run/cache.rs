@@ -561,6 +561,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
                     let starts_cnt = le32(b, s + 12) as u64;
                     let extras_off = le32(b, s + 16) as u64;
                     let delta_mask = le64(b, s + 24);
+                    if delta_mask == 0 { return Err("UDIF/cache: slide info v2 has zero delta_mask".into()); }
                     let value_add = le64(b, s + 32);
                     let value_mask = !delta_mask;
                     let delta_shift = delta_mask.trailing_zeros();
