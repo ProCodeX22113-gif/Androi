@@ -25,6 +25,16 @@
 </p>
 <p align="center"><sub>iOS 27.3 on a Poco F7. Both pictures are screenshots from the phone.</sub></p>
 
+## New in 0.4
+
+- **MediaTek phones with a Mali GPU**, such as the Helio G99, draw iOS with the GPU: Androi brings the PanVK driver.
+- **iOS 27.3 starts on more phones**: older processors, and those without pointer authentication.
+- **Animated wallpapers** (`.tendies`), found and applied in Androi's Settings.
+- **Sileo on iOS 27.3**, Safari on older processors, no more frozen picture after a few screen locks.
+- **Raise the home bar**: iOS's swipe up no longer meets Samsung's.
+
+Coming from 0.3? Install 0.4 over it: iOS, your apps and settings stay. All of it is in the [release notes](RELEASE.md).
+
 ## What Androi is
 
 Androi is an Android app that runs iOS. You install the APK, give it Apple's firmware file, and iOS

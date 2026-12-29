@@ -1,15 +1,31 @@
-> [!NOTE]
-> Coming from 0.3? Install 0.4 over it: iOS, your apps and settings stay. The first start of iOS can take a few minutes longer.
+> [!IMPORTANT]
+> **Still on 0.3? Update to 0.4.** Install it over 0.3: iOS, your apps and settings stay. The first start of iOS can take a few minutes longer.
 
-This is the version that makes Androi work on more phones. Most of it began with your reports. Thank you!
+**0.4 is the version that brings Androi to more phones.** iOS starts on phones where 0.3 stopped, MediaTek phones with a Mali GPU get a driver, and iOS 27.3 runs more smoothly. Most of it began with your reports. Thank you!
+
+### 0.3 or 0.4?
+
+| | 0.3 | 0.4 |
+| --- | --- | --- |
+| MediaTek phones like the Helio G99 | the CPU drew iOS | drawn by the GPU, with PanVK |
+| iOS 27.3 on older processors | exit code 132 | starts |
+| iOS 27.3 without pointer authentication | exit code 139 | starts |
+| Android 12 and older | could stop with exit code 134 | fixed |
+| Safari on older processors | loaded forever | opens pages |
+| Animated wallpapers | no | yes, with a search and previews |
+| Sileo on iOS 27.3 | no | yes |
+| Locking the screen again and again | the picture could freeze | fixed |
+| iOS's home bar on Samsung phones | too close to One UI's own swipe | raised |
+
+If 0.3 did not work on your phone, please try again with 0.4.
 
 ### New
 
-- **Animated wallpapers.** *Settings › Wallpapers* searches, downloads and applies `.tendies` wallpapers, with previews, on iOS 18.7.2 and iOS 27.3. *Import tendies* takes a file of your own.
-- **A GPU driver for Mali phones.** Androi brings PanVK, so phones like the Helio G99 can draw iOS with the GPU (#9, asked for by @Cryztalic).
+- **Animated wallpapers.** *Settings › Wallpapers* searches, downloads and applies `.tendies` wallpapers, with previews, on iOS 18.7.2 and iOS 27.3. *Import tendies* takes a file of your own. Stop iOS before you apply one, or see it at the next start.
+- **A GPU driver for Mali phones.** Androi brings PanVK, so phones like the Helio G99 can draw iOS with the GPU. *Auto* chooses it where the phone's own driver cannot do enough; *Settings › Driver* picks it by hand (#9, asked for by @Cryztalic).
 - **Sileo and tweak support on iOS 27.3.** Before, they were for iOS 18 only.
 - **Camera with the CPU renderer**, on phones whose GPU driver can be used for it (#18, asked for by @easyvpn848-star).
-- **Raise the home bar** (*Settings*): iOS ends a little above the bottom, clear of Android's own swipe up. On by default on Samsung phones (#13, asked for by @omasianwhite-droid).
+- **Raise the home bar** (*Settings*): iOS ends a little above the bottom, clear of Android's own swipe up, with a thin black strip under it. Rather have the full screen? Switch it off and start iOS again. On by default on Samsung phones (#13, asked for by @omasianwhite-droid).
 - The start page offers the iOS version that is not installed yet, with its own download.
 
 ### Fixed: iOS did not start
@@ -18,7 +34,7 @@ This is the version that makes Androi work on more phones. Most of it began with
 - iOS 27.3 stopped on phones without pointer authentication (#14, thanks @Aamiirr).
 - Androi stopped with exit code 134 on Android 12 and older, before iOS began (#12, thanks @Kyot4ro).
 - Import IPSW refused a good file because of its name. It goes by the file's size now (#2, thanks @killuaxiaomi-lang).
-- An iOS that 0.3 prepared wrongly is found and prepared again.
+- iOS 18.7.2 stopped with exit code 139 when it had been closed during its very first start. 0.4 prevents that. An iOS that is already damaged this way must be prepared once more, from the start: Androi says so and offers it. It needs the firmware file for that, so download it again if you deleted it.
 
 ### Fixed: while iOS runs
 
@@ -39,6 +55,14 @@ This is the version that makes Androi work on more phones. Most of it began with
 - iOS 27.3: widgets and wallpapers get enough time to appear. Before, iOS ended them and began again, many times.
 
 On a Poco F7, iOS 27.3 went from about 39 to 55 frames a second between two test builds of 0.4. The last changes came after that and are not measured yet.
+
+### After you update
+
+1. Start iOS once and give it a few minutes. It prepares some parts again, and widgets and wallpapers fill in slowly the first time.
+2. Not smooth? *Settings › Rendering quality*: **2×** is lighter than 3×. On iOS 27.3 take **2× · no liquid glass**. *Refresh rate* at 60 Hz also helps.
+3. On a phone that is not among the fastest, iOS 18.7.2 is the better choice. Both versions can be installed side by side.
+4. Android closes iOS after a moment (exit code 137)? Lift its limit on background processes: the setup page shows how.
+5. Something is wrong? *Settings › Share logs* makes a ZIP. Attach it to an [issue](https://github.com/RanPray/Androi/issues) with your phone's name.
 
 ### Phones used by testers
 
