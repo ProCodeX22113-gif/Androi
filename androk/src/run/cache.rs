@@ -16,7 +16,8 @@ pub const DIR: &str = "System/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
 const MAIN: &str = "dyld_shared_cache_arm64e";
 /// iOS 27's for the A20, whose instructions no phone has: x1_part writes others.
 const MAIN_X1: &str = "dyld_shared_cache_arm64e_x1";
-fn main(dir: &Path) -> &'static str { if dir.join(MAIN_X1).is_file() { MAIN_X1 } else { MAIN } }
+const MAIN_ARM64: &str = "dyld_shared_cache_arm64";
+fn main(dir: &Path) -> &'static str { if dir.join(MAIN_X1).is_file() { MAIN_X1 } else if dir.join(MAIN).is_file() { MAIN } else if dir.join(MAIN_ARM64).is_file() { MAIN_ARM64 } else { MAIN } }
 /// What x1_part had no room for in its place: [count, then address and length of each], then their pages.
 const ROOMS: &str = ".androk-rooms";
 
