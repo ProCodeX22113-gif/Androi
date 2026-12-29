@@ -8,7 +8,7 @@ own CPU and replaces only the kernel, with its own kernel, androk.
 ### Does iOS boot today?
 
 Yes, to its Home Screen. On a Poco F7 it unlocks, opens its own apps and follows the finger at up to
-120 Hz. Phones other than that one are untested. The first start after "Prepare iOS" takes longer
+120 Hz. Testers also run it on Snapdragon 720G and 6 Gen 3 and on Helio G99 phones. The first start after "Prepare iOS" takes longer
 than the later ones. What is missing is in the [README](../README.md#what-works).
 
 ### Is it an emulator?
@@ -25,6 +25,12 @@ No. Everything runs inside the app as normal Linux processes.
 
 arm64 phones with at least 4 GB of RAM and 50 GB free. 6–8 GB is recommended. See
 [Phones](phones.md).
+
+### Does it work on MediaTek?
+
+Yes, when the GPU is a Mali: Androi brings the PanVK driver, and testers run iOS 18.7.2 on the Helio G99 with it. Phones
+with a PowerVR GPU start iOS too, but the CPU draws it, without Safari's pages and the camera. The Helio G35 and G37
+cannot run iOS: their CPU lacks instructions it needs.
 
 ### Which iOS version?
 

@@ -65,7 +65,8 @@ the one that starts.
 
 ## What works
 
-Tested on a Poco F7 (Snapdragon 8s Gen 4). Other phones can differ.
+Tested most on a Poco F7 (Snapdragon 8s Gen 4). iOS also runs for testers on Snapdragon 720G and 6 Gen 3, and on MediaTek's
+Helio G99. Other phones can differ: see [Chips](#chips).
 
 | | Part | Notes |
 | --- | --- | --- |
@@ -75,6 +76,7 @@ Tested on a Poco F7 (Snapdragon 8s Gen 4). Other phones can differ.
 | ✅ | **Camera and flashlight** | Photos on both versions, without the flash |
 | ✅ | **Video recording and microphone** | iOS 18. On iOS 27 they have problems, planned for 0.5 |
 | ✅ | **Your photo as wallpaper** | Lock Screen and Home Screen |
+| ✅ | **Animated wallpapers** | `.tendies` files, searched for in Androi or your own |
 | ✅ | **Import IPA** | Apps that are not encrypted, such as open source ones |
 | ✅ | **Sileo and tweaks** | With the rootless bootstrap and ElleKit |
 | ✅ | **Files** | With new folders |
@@ -125,11 +127,21 @@ your phone. More in [Install](docs/install.md) and [Troubleshooting](docs/troubl
 | CPU | arm64 with LSE atomics (ARMv8.1+) | The **Device** screen checks it. Not ARMv8.0 chips, such as the Snapdragon 680. |
 | RAM | **4 GB** minimum, **6 to 8 GB** recommended | 4 GB phones run in saver mode. 2 to 3 GB phones cannot run iOS. |
 | Storage | **50 GB** free | Firmware 8.68 GB, the unpacked system about 20 GB, room for iOS. More for iOS 27, whose firmware is 14.1 GB. |
-| GPU | Vulkan | iOS draws only through Metal, which Androi carries out on Vulkan. Adreno phones can use Turnip or an imported driver. Without Vulkan the CPU draws, slowly. |
+| GPU | Vulkan | iOS draws only through Metal, which Androi carries out on Vulkan. Androi brings two drivers: Turnip for Adreno and PanVK for Mali. Where none works, the CPU draws. |
 | Kernel | Linux 4.19+ | With pointer authentication: 5.13+, or 5.10 GKI with PAC key control. |
 | Android | 9+ (API 28) | Android 12 and 13: lift the phantom process limit with ADB. 14+: *Disable child process restrictions* in Developer options. The app shows both. |
 
 The **Device** screen checks all of this. Which phones fit: [Phones](docs/phones.md).
+
+### Chips
+
+| Chip | GPU | Works? |
+| --- | --- | --- |
+| **Snapdragon** | Adreno | ✅ The best tested, with the phone's own driver or Turnip |
+| **MediaTek** Helio G99 | Mali | ✅ With PanVK. iOS 18.7.2 is the better choice there, slower than on a Snapdragon 8 |
+| Other **MediaTek**, **Exynos** and **Google Tensor** | Mali | 🟡 Should work with the phone's own driver or PanVK, little tested |
+| **MediaTek** and others with PowerVR, such as the Moto G54 | PowerVR | 🟡 iOS runs, but the CPU draws it: no Safari pages and no camera. Planned for 0.5 |
+| Any chip with ARMv8.0, such as Snapdragon 680 and Helio G35 or G37 | any | ❌ The CPU lacks instructions that iOS needs |
 
 ## How it works
 
@@ -248,6 +260,7 @@ Parts and works Androi includes or builds on:
 | androgpu's accelerator service and device client sizes (IOGPU device info 0x218 bytes, configuration 0x40) | `androk/src/iokit.rs` | GPL-3.0, [iDroid](https://github.com/tiann/iDroid) `kernel/gpu.cpp` |
 | The GPU path: the Metal bundle, Metal on Vulkan, and iDroid's patches, `gpu-host` and build scripts for them | `androgpu/reims/`, `rust/ios-drivers/System/Library/Extensions/`; fetched when the app is built | GPL-2.0-or-later or LGPL-3.0-or-later, [reims-vgpu](https://github.com/steelbrain/reims-vgpu) and [metal2vulkan](https://github.com/steelbrain/metal2vulkan); GPL-3.0 (iDroid) |
 | Turnip, the Vulkan driver for Adreno GPUs | fetched when the app is built | MIT, [Mesa](https://gitlab.freedesktop.org/mesa/mesa) |
+| PanVK, the Vulkan driver for Mali GPUs | fetched when the app is built | MIT, [Mesa](https://gitlab.freedesktop.org/mesa/mesa), as [mali-panvk](https://github.com/JimVulkan/mali-panvk) with a fix of Androi's |
 | The loader of Vulkan drivers | fetched when the app is built | BSD-2-Clause, [libadrenotools](https://github.com/bylaws/libadrenotools) by Billy Laws |
 | The sound driver, its records and the volume link | `androaudio/`, `androk/src/audio.rs`, `rust/src/sound.rs` | GPL-3.0, [iDroid](https://github.com/tiann/iDroid) `guest/audio/`, `kernel/hostlink.cpp`, `VolumeLink` |
 | The network iOS sees (NECP answers, interface and route calls, DNS through Android, the lease for configd) and the Wi-Fi card for wifid | `androk/src/net.rs`, `config.rs`, `wifi.rs` | GPL-3.0, [iDroid](https://github.com/tiann/iDroid) `kernel/bsd_net.cpp`, `bsd_if.cpp`, `wifi.cpp`, `tools/fwprep/wifi.go` |
