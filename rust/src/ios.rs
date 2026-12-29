@@ -642,8 +642,10 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
         // straight from the GPU. Direct to the app, its parent; the relay is never run.
         #[cfg(target_os = "android")]
         cmd.arg("--display").arg(libs.join("libidroidrelay.so")).env("IDROID_DISPLAY_DIRECT", "1");
+        let precompile = dir.join("precompile");
+        let _ = std::fs::create_dir_all(&precompile);
         let child = cmd.arg(&sock).current_dir(&dir)
-            .env("REIMS_VGPU_BUILD_ID", &build).env("M2V_SMALL_FLOOR", "1").env("HOME", &dir).env("XDG_CACHE_HOME", dir.join(".cache")).env("MESA_SHADER_CACHE_DIR", dir.join(".cache/mesa"))
+            .env("REIMS_VGPU_BUILD_ID", &build).env("M2V_SMALL_FLOOR", "1").env("REIMS_VGPU_PRECOMPILE", &precompile).env("HOME", &dir).env("XDG_CACHE_HOME", dir.join(".cache")).env("MESA_SHADER_CACHE_DIR", dir.join(".cache/mesa"))
             .stdout(log.try_clone().ok()?).stderr(log.try_clone().ok()?).spawn();
         let mut child = match child { Ok(c) => c, Err(e) => { line(&format!("GPU host: {e}")); return None } };
         let mut up = false;
