@@ -40,6 +40,8 @@ Con Actividades en Vivo
 {} pt de ancho
 Barra de navegación de Android
 Siempre visible, para que deslizar arriba llegue a iOS
+Subir la barra de inicio
+iOS termina un poco más arriba, lejos del gesto de Android
 Imagen en imagen
 Una ventana pequeña de iOS al salir de la app
 Cámara

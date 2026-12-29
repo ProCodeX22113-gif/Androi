@@ -124,6 +124,7 @@ impl App {
             self.ui.top = top as f32 / s;
             self.ui.bottom = bottom as f32 / s;
             self.insets_ok = true;
+            if let Some(n) = android::gesture_bar() { ios::GESTURES.store(n, std::sync::atomic::Ordering::Relaxed); }
         }
     }
     #[cfg(not(target_os = "android"))]

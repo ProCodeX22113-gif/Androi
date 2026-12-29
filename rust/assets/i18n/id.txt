@@ -40,6 +40,8 @@ Saat ada Aktivitas Langsung
 Lebar {} pt
 Bilah navigasi Android
 Tetap tampil, jadi usap ke atas selalu sampai ke iOS
+Naikkan bilah home
+iOS berakhir sedikit lebih tinggi, jauh dari usap ke atas milik Android
 Gambar dalam gambar
 Jendela iOS kecil saat kamu keluar dari aplikasi
 Kamera

@@ -40,6 +40,8 @@ Dengan Aktiviti Langsung
 Lebar {} pt
 Bar navigasi Android
 Kekal dipaparkan, supaya leretan ke atas sampai ke iOS
+Naikkan bar utama
+iOS tamat sedikit lebih tinggi, jauh daripada leretan ke atas Android
 Gambar dalam gambar
 Tetingkap iOS kecil apabila anda keluar dari app
 Kamera

@@ -215,6 +215,9 @@ pub fn settings_page(action: &str) { call_s(jni_str!("settingsPage"), action); }
 /// Android's feature flag for its limit on an app's processes, when it is set.
 pub fn process_monitor() -> Option<String> { get_s(jni_str!("processMonitor")) }
 
+/// How high Android's own swipe up begins, in pixels.
+pub fn gesture_bar() -> Option<u32> { get_s(jni_str!("gestureBar"))?.parse().ok() }
+
 /// Top and bottom system bar insets in pixels, or None while the view is not attached yet.
 pub fn system_bar_insets() -> Option<(i32, i32)> {
     with_env(|env, act| {

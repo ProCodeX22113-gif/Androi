@@ -95,6 +95,14 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> { android.app.Activity a = top(); a.setShowWhenLocked(over); a.getWindow().setFlags(how.startsWith("on") ? stay : 0, stay); });
     }
 
+    /** The height of Android's own swipe up at the bottom, in pixels: 16 to 32 dp, whatever a maker says. Null while not known. */
+    public String gestureBar() {
+        WindowInsets i = Build.VERSION.SDK_INT >= 30 ? getWindow().getDecorView().getRootWindowInsets() : null;
+        if (i == null) return null;
+        float dp = getResources().getDisplayMetrics().density;
+        return "" + Math.round(Math.max(16 * dp, Math.min(32 * dp, i.getInsetsIgnoringVisibility(WindowInsets.Type.mandatorySystemGestures()).bottom)));
+    }
+
     /** Not null while the screen is off. */
     public String screenOff() { return getSystemService(android.os.PowerManager.class).isInteractive() ? null : ""; }
 

@@ -326,8 +326,9 @@ pub enum Screen { Setup(u8), Main, Boot, Panel, Root, Language, Wallpapers }
 struct Touch { id: u64, x0: f32, y0: f32, y: f32, t: f32, drag: bool, hit: Option<usize> }
 
 /// Toggles in Settings, saved as `name=0/1` lines.
-pub const TOGGLES: [(&str, &str, &str); 6] = [
+pub const TOGGLES: [(&str, &str, &str); 7] = [
     ("nav_bar", "Android navigation bar", "Keep it shown, so a swipe up always reaches iOS"),
+    ("home_gap", "Raise the home bar", "iOS ends a little higher, clear of Android's own swipe up"),
     ("pip", "Picture-in-picture", "A small iOS window when you leave the app"),
     // Not "camera" or "cameras": older versions saved those as off with any other switch, and iOS then had no camera at all.
     ("lenses", "Camera", "iOS uses the phone's lenses. Off saves memory"),
@@ -443,7 +444,7 @@ impl Ui {
             gpu: (String::new(), false),
             fw: State::load(firmware::current()),
             ipa_to: None,
-            toggles: [true, true, crate::camera::by_default(), false, false, false],
+            toggles: [true, crate::ios::one_ui(), true, crate::camera::by_default(), false, false, false],
             serial: "F2LXR18N0A7K".into(),
             toast: None,
             time: 0.0,

@@ -328,6 +328,9 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   whole series at 4f4802b1 since then, with three more patches for those formats. On a
   G99 it was then red instead. The pictures with more colours than sRGB are SwiftUI's own (RenderBox, `ColorMode::pixel_format`,
   formats 550 to 555), which must be blended in the shader; `cache.rs` CODE now makes it take the older iPhones' formats.
+- **Raise the home bar** (Settings, issue #13; on by default under One UI): iOS's layer ends `ios::home_gap` pixels above the window's bottom,
+  as high as Android's mandatory gesture area (16 to 32 dp). Touches are stretched to match. iOS's size follows at its next start, but never
+  gets shorter than the XR's shape. Not seen on a phone yet.
 - **Parts of vibrant icons and labels gone (Helio G99, PanVK, iOS 18.7.2, build d0894db)**: Control Center's play button had only
   dots at its edge, the Weather widget's text was dark, the Apple Account picture stood on a black square. `metal2vulkan` reads the
   picture through `VK_EXT_shader_tile_image` there. PanVK gives the shader the attachment's format in a sysval, but wrote it only when

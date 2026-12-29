@@ -40,6 +40,8 @@ Canlı Etkinliklerle
 {} pt genişlik
 Android gezinme çubuğu
 Hep görünür, yukarı kaydırma her zaman iOS’e ulaşır
+Ana ekran çubuğunu yükselt
+iOS biraz daha yukarıda biter, Android’in kendi hareketinden uzakta
 Resim içinde resim
 Uygulamadan çıkınca küçük bir iOS penceresi
 Kamera

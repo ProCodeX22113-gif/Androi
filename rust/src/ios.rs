@@ -6,7 +6,7 @@ use crate::firmware;
 use crate::prep::{self, Step};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -583,14 +583,36 @@ pub static PHONE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
 /// iOS's screen in points and the pixels of a point, for these choices. After iDroid's PhoneDisplay (GPL-3.0): an iPhone's own shape
 /// where the window's is no phone's (tablets, unfolded ones).
-pub fn sizes(quality: usize, points: usize) -> (u32, u32, u32) { fit(quality, points, *PHONE.lock().unwrap()) }
-fn fit(quality: usize, points: usize, (w, h): (u32, u32)) -> (u32, u32, u32) {
+pub fn sizes(quality: usize, points: usize) -> (u32, u32, u32) {
+    let (w, h) = *PHONE.lock().unwrap();
+    fit(quality, points, (w, h), home_gap(h))
+}
+
+/// How high Android's own swipe up begins, in pixels (MainActivity.gestureBar).
+pub static GESTURES: AtomicU32 = AtomicU32::new(0);
+/// Samsung's Android: its swipe up is easily hit instead of iOS's home bar.
+pub fn one_ui() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let mut v = [0; 92];
+        return unsafe { libc::__system_property_get(c"ro.build.version.oneui".as_ptr(), v.as_mut_ptr()) } > 0;
+    }
+    #[cfg(not(target_os = "android"))]
+    false
+}
+/// Raise the home bar (Settings): the pixels under iOS's picture in a window this high.
+pub fn home_gap(h: u32) -> u32 { if setting("home_gap", one_ui()) { gap(h, GESTURES.load(Relaxed)) } else { 0 } }
+/// Not known: a usual phone's. Never more than a small part of the window.
+fn gap(h: u32, gestures: u32) -> u32 { if gestures == 0 { h / 36 } else { gestures.min(h / 16) } }
+fn fit(quality: usize, points: usize, (w, h): (u32, u32), gap: u32) -> (u32, u32, u32) {
     const XR: f32 = 896.0 / 414.0;
     let scale = QUALITY[quality].0;
     let fits = scale.max(2); // at 1 the points stay as they are at 2
     let (short, long) = (w.min(h), w.max(h));
     let shape = long as f32 / short.max(1) as f32;
     let phone = (XR..=21.0 / 9.0).contains(&shape);
+    // No iPhone with a home bar is shorter than the XR: a raised picture is pressed a little (under 3 %) rather than laid out for less.
+    let shape = ((long - gap) as f32 / short.max(1) as f32).max(XR);
     let wide = if POINTS[1..].contains(&points) { points }
         else if phone { *POINTS[1..].iter().filter(|p| **p <= 414 && **p as u32 * fits <= short).max().unwrap_or(&POINTS[1]) }
         else { 414 } as u32;
@@ -1152,10 +1174,12 @@ mod tests {
 
     #[test]
     fn another_screen_drops_what_ios_kept_of_the_last() {
-        assert_eq!((super::fit(1, 0, (0, 0)), super::fit(1, 0, (1600, 2560))), ((414, 896, 2), (414, 896, 2))); // the XR's own
-        assert_eq!((super::fit(1, 0, (1080, 2400)), super::fit(2, 0, (1080, 2400)), super::fit(2, 0, (1220, 2712))), ((414, 920, 2), (360, 800, 3), (390, 866, 3)));
-        assert_eq!((super::fit(0, 320, (1080, 2400)), super::fit(1, 7, (720, 1600))), ((320, 712, 2), (360, 800, 2)));
-        assert_eq!(super::fit(3, 0, (1080, 2400)), (414, 920, 1));
+        assert_eq!((super::fit(1, 0, (0, 0), 0), super::fit(1, 0, (1600, 2560), 0)), ((414, 896, 2), (414, 896, 2))); // the XR's own
+        assert_eq!((super::fit(1, 0, (1080, 2400), 0), super::fit(2, 0, (1080, 2400), 0), super::fit(2, 0, (1220, 2712), 0)), ((414, 920, 2), (360, 800, 3), (390, 866, 3)));
+        assert_eq!((super::fit(0, 320, (1080, 2400), 0), super::fit(1, 7, (720, 1600), 0)), ((320, 712, 2), (360, 800, 2)));
+        assert_eq!(super::fit(3, 0, (1080, 2400), 0), (414, 920, 1));
+        assert_eq!((super::gap(2400, 0), super::gap(2400, 72), super::gap(320, 72), super::gap(0, 72)), (66, 72, 20, 0));
+        assert_eq!((super::fit(2, 0, (1080, 2400), 72), super::fit(1, 0, (1440, 3120), 87)), ((360, 780, 3), (414, 896, 2))); // the S25 Ultra keeps an iPhone's shape
         assert_eq!([(3, true), (3, false), (4, false), (2, false), (9, true)].map(|(q, i)| super::offered(q, i)), [3, 1, 0, 2, 1]);
         let root = std::env::temp_dir().join(format!("androi-screen-{}", std::process::id()));
         let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist");

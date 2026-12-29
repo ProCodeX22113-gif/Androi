@@ -40,6 +40,8 @@ With Live Activities
 {} pt wide
 Android navigation bar
 Keep it shown, so a swipe up always reaches iOS
+Raise the home bar
+iOS ends a little higher, clear of Android's own swipe up
 Picture-in-picture
 A small iOS window when you leave the app
 Camera

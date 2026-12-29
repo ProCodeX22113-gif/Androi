@@ -40,6 +40,8 @@ Mit Live-Aktivitäten
 {} pt breit
 Android-Navigationsleiste
 Bleibt sichtbar, damit Wischen nach oben iOS erreicht
+Home-Balken anheben
+iOS endet etwas höher, außerhalb von Androids eigener Wischgeste
 Bild im Bild
 Ein kleines iOS-Fenster beim Verlassen der App
 Kamera

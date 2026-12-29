@@ -40,6 +40,8 @@ Avec les activités en direct
 {} pt de large
 Barre de navigation Android
 Toujours visible, pour que glisser vers le haut atteigne iOS
+Relever la barre d’accueil
+iOS s’arrête un peu plus haut, à l’écart du geste d’Android
 Image dans l’image
 Une petite fenêtre iOS quand vous quittez l’app
 Appareil photo

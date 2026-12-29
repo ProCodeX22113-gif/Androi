@@ -1,7 +1,7 @@
 //! iOS's own window (IosActivity): its surface, touches and keys. Androi's window has the boot screen and hands over at iOS's
 //! first picture; from then on each is a task of its own in Android's Recents.
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 #[repr(C)]
 struct Pixels { w: i32, h: i32, stride: i32, format: i32, bits: *mut c_void, _reserved: [u32; 6] }
@@ -23,6 +23,9 @@ pub fn shown() -> bool { own() && SHOWN.load(Relaxed) }
 /// iOS ended by itself while it had its window: the boot screen says why.
 static ENDED: AtomicBool = AtomicBool::new(false);
 pub fn take_ended() -> bool { ENDED.swap(false, Relaxed) }
+
+/// The window's height over the picture's (ios::home_gap), as an f32's bits.
+static STRETCH: AtomicU32 = AtomicU32::new(0x3F80_0000);
 
 /// iOS's window opens or comes to the front.
 pub fn open(keep_nav: bool) {
@@ -52,13 +55,16 @@ extern "system" fn Java_com_androi_IosActivity_window(env: *mut c_void, _: *mut 
             std::ptr::write_bytes(p.bits as *mut u8, 0, p.stride as usize * p.h as usize * 4);
             ANativeWindow_unlockAndPost(win);
         }
-        crate::display::own_window(win, w, h);
+        let (h, gap) = (h.max(1), crate::ios::home_gap(h.max(0) as u32) as i32);
+        STRETCH.store((h as f32 / (h - gap) as f32).to_bits(), Relaxed);
+        crate::display::own_window(win, w, h - gap);
         ANativeWindow_release(win); // the layer keeps what it needs
     }
 }
 #[no_mangle]
 extern "system" fn Java_com_androi_IosActivity_touch(_: *mut c_void, _: *mut c_void, finger: i32, phase: i32, x: f32, y: f32) {
-    crate::ios::touch(finger as u64, phase as u8, x, y);
+    // Under a raised picture it is iOS's bottom edge.
+    crate::ios::touch(finger as u64, phase as u8, x, (y * f32::from_bits(STRETCH.load(Relaxed))).min(1.0));
 }
 #[no_mangle]
 extern "system" fn Java_com_androi_IosActivity_front(_: *mut c_void, _: *mut c_void, on: u8) {

@@ -40,6 +40,8 @@ Com Atividades ao Vivo
 {} pt de largura
 Barra de navegação do Android
 Sempre visível, para o gesto para cima chegar ao iOS
+Subir a barra de início
+O iOS termina um pouco acima, longe do gesto do Android
 Picture-in-picture
 Uma janela pequena do iOS ao sair do app
 Câmera
