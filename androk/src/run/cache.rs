@@ -565,20 +565,20 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
                     let value_mask = !delta_mask;
                     let delta_shift = delta_mask.trailing_zeros();
                     get(b, sfoff + starts_off, starts_cnt * 2)?;
-                    let mut walk_v2 = |mut loc: u64| -> Result<(), String> {
+                    fn walk_v2(b: &mut [u8], mut loc: u64, delta_mask: u64, delta_shift: u32, value_mask: u64, value_add: u64, rebases: &mut usize) -> Result<(), String> {
                         loop {
-                            get(b, loc, 8)?;
+                            if loc.checked_add(8).is_none_or(|e| e > b.len() as u64) { return Err(format!("out of range at {loc:#x}")); }
                             let raw = le64(b, loc as usize);
                             let delta = (raw & delta_mask) >> delta_shift;
                             let mut v = raw & value_mask;
                             if v != 0 { v = v.wrapping_add(value_add); }
                             b[loc as usize..loc as usize + 8].copy_from_slice(&v.to_le_bytes());
-                            rebases += 1;
+                            *rebases += 1;
                             if delta == 0 { break; }
                             loc += delta * 4;
                         }
                         Ok(())
-                    };
+                    }
                     for page in 0..starts_cnt {
                         let p = (sfoff + starts_off + page * 2) as usize;
                         let entry = u16::from_le_bytes([b[p], b[p + 1]]);
@@ -589,12 +589,12 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
                                 get(b, sfoff + extras_off + ei * 2, 2)?;
                                 let ep = (sfoff + extras_off + ei * 2) as usize;
                                 let ex = u16::from_le_bytes([b[ep], b[ep + 1]]);
-                                walk_v2(foff + page * page_size + ((ex & 0x3FFF) as u64) * 4)?;
+                                walk_v2(b, foff + page * page_size + ((ex & 0x3FFF) as u64) * 4, delta_mask, delta_shift, value_mask, value_add, &mut rebases)?;
                                 if ex & 0x8000 != 0 { break; }
                                 ei += 1;
                             }
                         } else {
-                            walk_v2(foff + page * page_size + (entry as u64) * 4)?;
+                            walk_v2(b, foff + page * page_size + (entry as u64) * 4, delta_mask, delta_shift, value_mask, value_add, &mut rebases)?;
                         }
                     }
                 }
