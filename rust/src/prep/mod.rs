@@ -171,7 +171,7 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
 
     let root = dir.join("root");
     let img = tmp.join("os.dmg");
-    decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
+    if fw.os.ends_with(".aea") { decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; } else { unpack(f, zip::find(&m, fw.os)?, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; }
     replace(&root, |d| {
         let mut r = open_image(&img)?;
         let total = r.files;
@@ -188,7 +188,7 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
     let cryptexes = root.join("private/preboot/Cryptexes");
     fs::create_dir_all(&cryptexes)?;
     let img = tmp.join("systemos.dmg");
-    decrypt(f, zip::find(&m, fw.system_os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Cryptex, a, b))?;
+    if fw.system_os.ends_with(".aea") { decrypt(f, zip::find(&m, fw.system_os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Cryptex, a, b))?; } else { unpack(f, zip::find(&m, fw.system_os)?, &img, &mut |a, b| bar.set(Step::Cryptex, a, b))?; }
     bar.set(Step::Apps, 0, 1);
     replace(&cryptexes.join("OS"), |d| open_image(&img)?.extract(d, &skip, &mut |_, _| {}))?;
     bar.set(Step::Apps, 2, 3);
