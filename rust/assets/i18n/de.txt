@@ -40,6 +40,8 @@ Mit Live-Aktivitäten
 {} pt breit
 Android-Navigationsleiste
 Bleibt sichtbar, damit Wischen nach oben iOS erreicht
+Home-Balken anheben
+iOS endet etwas höher, außerhalb von Androids eigener Wischgeste
 Bild im Bild
 Ein kleines iOS-Fenster beim Verlassen der App
 Kamera
@@ -257,4 +259,19 @@ Androi führt das System iOS 27.3 des iPhone 18 Pro aus. Es ist etwa 14.1 GB gro
 Stoppe zuerst iOS
 Jedes iOS behält seine eigenen Apps und Einstellungen.
 Welches iOS bekommt die App?
-Sileo funktioniert nur in iOS 18
+Der erste Start dauert einige Minuten. Lass Androi geöffnet.
+Hintergrundbilder
+Von cowabun.ga, von dessen Nutzern gemacht. Braucht Internet.
+Suchen
+Die Liste konnte nicht geladen werden. Prüfe dein Internet.
+Wird geladen…
+Nichts gefunden
+Anwenden
+Angewendet
+Der Download ist fehlgeschlagen. Prüfe dein Internet.
+iOS zeigt es ab dem nächsten Start
+Das Hintergrundbild ist auf dem iOS-Sperrbildschirm
+iOS hat das Hintergrundbild nicht angenommen
+Dieses Hintergrundbild ist beschädigt
+Dieses Hintergrundbild ist zu groß
+Tendies importieren

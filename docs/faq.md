@@ -8,7 +8,7 @@ own CPU and replaces only the kernel, with its own kernel, androk.
 ### Does iOS boot today?
 
 Yes, to its Home Screen. On a Poco F7 it unlocks, opens its own apps and follows the finger at up to
-120 Hz. Phones other than that one are untested. The first start after "Prepare iOS" takes longer
+120 Hz. Testers also run it on Snapdragon 720G and 6 Gen 3 and on Helio G99 phones. The first start after "Prepare iOS" takes longer
 than the later ones. What is missing is in the [README](../README.md#what-works).
 
 ### Is it an emulator?
@@ -26,9 +26,15 @@ No. Everything runs inside the app as normal Linux processes.
 arm64 phones with at least 4 GB of RAM and 50 GB free. 6–8 GB is recommended. See
 [Phones](phones.md).
 
+### Does it work on MediaTek?
+
+Yes, when the GPU is a Mali: Androi brings the PanVK driver, and testers run iOS 18.7.2 on the Helio G99 with it. Phones
+with a PowerVR GPU start iOS too, but the CPU draws it, without Safari's pages and the camera. The Helio G35 and G37
+cannot run iOS: their CPU lacks instructions it needs.
+
 ### Which iOS version?
 
-iOS 18.7.2 (`22H124`) for the iPhone XR and iOS 27.3 (`24C69`) for the iPhone 18 Pro. iPadOS is planned for 0.4.
+iOS 18.7.2 (`22H124`) for the iPhone XR and iOS 27.3 (`24C69`) for the iPhone 18 Pro. iPadOS is planned for 0.5.
 
 ### Is the firmware included?
 
@@ -56,7 +62,7 @@ every build imports and opens in CI. No signing is needed.
 
 **Settings › Sileo and bootstrap** installs Procursus's rootless tools, Sileo, ElleKit, which loads
 tweaks, and PreferenceLoader, which gives them their pages in iOS's Settings. **Enable tweak injection** loads the tweaks into iOS at its next start. They must be
-rootless tweaks for iOS 18. A tweak that ends the Home Screen again and again puts ElleKit into its
+rootless tweaks for the iOS version you use. A tweak that ends the Home Screen again and again puts ElleKit into its
 safe mode; switching the injection off starts iOS without any.
 
 ### Does iOS's passcode work?

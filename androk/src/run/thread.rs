@@ -253,20 +253,22 @@ fn set_nice(n: i32) {
 /// What the GPU host gives its own threads and those that carry the screen's frames.
 const FRAME_NICE: i32 = -8;
 /// This thread draws the screen's frames: it stays there, whatever iOS asks for it later.
-pub fn frame() {
+pub fn frame() { frame_thread(true) }
+/// `draws`: it does the frame's work, and does not only wait for a word of it.
+fn frame_thread(draws: bool) {
     FRAME.with(|f| f.set(true));
     THREADS.lock().unwrap().entry(port()).or_insert((unsafe { libc::gettid() }, None)).1 = Some(FRAME_NICE);
     set_nice(FRAME_NICE);
-    if let Err(e) = fast_core() { if !fast_cores() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); } }
+    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); if draws || fast_ones() > 2 { keep_to(false); } }
 }
 /// This thread hears from the GPU what is done, and the next frame waits for that: at an ordinary priority iOS 27's many programs
 /// kept it from a CPU for up to 40 ms on the Poco F7. A widget's or a daemon's stays with its program.
 pub fn hears_the_gpu() {
-    if !FRAME.with(|f| f.get()) && NICE_BASE.load(Relaxed) == 0 { frame(); }
+    if !FRAME.with(|f| f.get()) && NICE_BASE.load(Relaxed) == 0 { frame_thread(false); }
 }
 /// This thread of androk's own hands the whole program its events. A new thread has its creator's niceness: begun by one that does
 /// background work, it did that for good after all the rest. After iDroid's helper threads (GPL-3.0).
-pub fn helper() { set_nice(-6); }
+pub fn helper() { unpin(); set_nice(-6); }
 /// Asks the scheduler to run this thread where it is fast (a utilization floor, of 1024). A phone whose power
 /// service takes no performance hints (Poco F5) leaves the screen's threads on a small core when all are busy.
 /// 700 is about what a Pixel's gives them while frames run long (reims' frame_hint.hpp); all of a CPU would only heat.
@@ -330,53 +332,74 @@ pub fn nice_reset(program: &str, kind: u32) {
     SHOWS.store(shows(program), Relaxed);
     NICE.with(|c| c.set(i32::MIN));
     nice(main_qos());
-    if aside(program) { slow_cores(); }
+    if aside(program) { keep_to(true); }
     crate::shm::WATCHES.store(base_of(program, kind) == 0 && !aside(program), Relaxed);
 }
 /// Work nobody waits for that keeps whole CPUs busy after a start of iOS 27: 80 % each on the Poco F7, while backboardd's
 /// threads stood in line for a CPU and the screen got half its frames. Last in the line was not enough.
 fn aside(program: &str) -> bool {
     let name = program.rsplit('/').next().unwrap_or("");
-    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent") || program.contains(".appex/") && name.contains("Widget")
+    // The last two unpack Siri's downloads and build its suggestions: 90 % of a CPU each on a Galaxy A36.
+    matches!(name, "BackgroundShortcutRunner" | "iconservicesagent" | "STExtractionService" | "IntelligencePlatformComputeService"
+        // These learn habits, plan background work and index: 100 % of a CPU together on the Poco F7 with iOS 27.
+        | "dasd" | "duetexpertd" | "linkd" | "searchpartyd" | "triald" | "biomed") || program.contains(".appex/") && name.contains("Widget") && !wallpaper(name)
 }
-/// This process, which has one thread yet, stays on the phone's slowest cores.
-fn slow_cores() {
-    let speed = |cpu: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok();
-    let slow = slowest(&(0..64).map(speed).collect::<Vec<_>>());
-    if slow.is_empty() { return; }
+/// An extension that draws a wallpaper: PhotosClockPoster, WeatherFace, WidgetFaceExtension.
+fn wallpaper(name: &str) -> bool { name.contains("Poster") || name.ends_with("Face") || name.ends_with("FaceExtension") }
+/// Each core's top speed.
+fn speeds() -> &'static [Option<u32>] {
+    static S: std::sync::OnceLock<Vec<Option<u32>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| (0..64).map(|cpu| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok()).collect())
+}
+/// How many cores are not the slowest: two on a Helio G99, where every thread kept to them stands in line with the compositor.
+fn fast_ones() -> usize { faster(speeds(), &slowest(speeds())).len() }
+/// The cores this process's threads had before the first of them was kept to the fast ones.
+static ALL_CORES: std::sync::OnceLock<libc::cpu_set_t> = std::sync::OnceLock::new();
+/// Linux passes the cores that a thread is kept to on to those it starts: all that an app's main thread began, its workers too,
+/// shared the two fast cores of a G99 while six stood idle. System calls only, for a fork's child as well.
+pub fn unpin() {
+    if let Some(all) = ALL_CORES.get() { unsafe { libc::sched_setaffinity(0, std::mem::size_of_val(all), all); } }
+}
+/// This thread stays on the phone's slowest cores (with those it starts: a process that has one thread yet), or off them: where the
+/// scheduler takes no floor, the screen's threads ran on the 1.8 GHz cores of a Galaxy A36.
+fn keep_to(slow_ones: bool) {
+    let speeds = speeds();
+    let mut cores = slowest(speeds);
+    if cores.is_empty() { return; }
+    cores = if slow_ones { slower_half(speeds, cores) } else { faster(speeds, &cores) };
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
-        for c in slow { libc::CPU_SET(c, &mut set); }
-        if libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) != 0 { log(&format!("androk: not kept to the slow cores: {}", std::io::Error::last_os_error())); }
+        // Never on a core that the app keeps iOS off (Exynos 990's M5, where iOS's programs end the phone's own kernel).
+        let mut may: libc::cpu_set_t = std::mem::zeroed();
+        if libc::sched_getaffinity(0, std::mem::size_of_val(&may), &mut may) != 0 { return; }
+        cores.retain(|&c| libc::CPU_ISSET(c, &may));
+        if cores.is_empty() { return; }
+        for c in cores { libc::CPU_SET(c, &mut set); }
+        if !slow_ones { ALL_CORES.get_or_init(|| may); }
+        if libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) != 0 { log(&format!("androk: not kept to the {} cores: {}", if slow_ones { "slow" } else { "fast" }, std::io::Error::last_os_error())); }
     }
 }
+fn faster(speeds: &[Option<u32>], slow: &[usize]) -> Vec<usize> { (0..speeds.len()).filter(|c| speeds[*c].is_some() && !slow.contains(c)).collect() }
 /// The cores of the lowest top speed; none when that is one core or all of them.
-/// When the kernel blocks UTIL_CLAMP_MIN (EPERM on Android Linux 6.6), pin frame threads off the slowest cluster.
-fn fast_cores() -> bool {
-    let speed = |cpu: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok();
-    let fast = not_slowest(&(0..64).map(speed).collect::<Vec<_>>());
-    if fast.is_empty() { return false; }
-    unsafe {
-        let mut set: libc::cpu_set_t = std::mem::zeroed();
-        for c in fast { libc::CPU_SET(c, &mut set); }
-        libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) == 0
-    }
-}
-fn not_slowest(speeds: &[Option<u32>]) -> Vec<usize> {
-    let slow = slowest(speeds);
-    if slow.is_empty() { return vec![]; }
-    (0..speeds.len()).filter(|c| speeds[*c].is_some() && !slow.contains(c)).collect()
-}
 fn slowest(speeds: &[Option<u32>]) -> Vec<usize> {
     let Some(low) = speeds.iter().flatten().min() else { return vec![] };
     let slow: Vec<usize> = (0..speeds.len()).filter(|&c| speeds[c].as_ref() == Some(low)).collect();
     if slow.len() < 2 || slow.len() == speeds.iter().flatten().count() { vec![] } else { slow }
 }
+/// Those and the next slowest, half of the phone's cores at least. On the Poco F7's two slowest alone iOS 27's widgets missed the 10
+/// seconds iOS gives them: it ended them and began again, 17 times in three minutes.
+fn slower_half(speeds: &[Option<u32>], mut slow: Vec<usize>) -> Vec<usize> {
+    let mut rest = faster(speeds, &slow);
+    rest.sort_by_key(|&c| speeds[c]);
+    let half = (slow.len() + rest.len()) / 2;
+    while slow.len() < half { slow.push(rest.remove(0)); }
+    slow
+}
 fn base_of(program: &str, kind: u32) -> i32 {
     // iOS 27 reads every app's actions again after a start: up to a whole CPU for 4 minutes on the Poco F7.
     // A wallpaper has 10 seconds to appear. Last in the line on the Poco F7, CollectionsPoster needed more, was ended and
     // began again, six times in two minutes; just behind the apps it is over at once.
-    if program.contains(".appex/") && program.rsplit('/').next().is_some_and(|n| n.contains("Poster")) { return 1; }
+    if program.contains(".appex/") && program.rsplit('/').next().is_some_and(wallpaper) { return 1; }
     if kind == 0x500 || program.ends_with("/BackgroundShortcutRunner") || program.contains(".appex/") && !program.contains("/com.apple.WebKit.") { 6 } else { 0 }
 }
 
@@ -483,7 +506,8 @@ fn spawn(r: Regs, port: u32, qos: u32, fixed: Option<i32>, held: bool, init: Box
         PORT.with(|p| p.set(port));
         s.tid.store(unsafe { libc::gettid() }, SeqCst);
         STOP.with(|c| c.set(Some(s)));
-        // Linux passes the maker's niceness on.
+        // Linux passes the maker's niceness on, and its cores.
+        unpin();
         NICE.with(|c| c.set(i32::MIN));
         {
             let mut t = THREADS.lock().unwrap();
@@ -718,15 +742,36 @@ mod tests {
             assert_eq!(super::base_of(p, kind), n, "{p}");
         }
     }
+    /// The affinity of a thread kept to some cores is not for the threads it starts.
+    #[test]
+    fn a_new_thread_has_all_cores() {
+        let cores = || unsafe { let mut s: libc::cpu_set_t = std::mem::zeroed(); libc::sched_getaffinity(0, std::mem::size_of_val(&s), &mut s); s };
+        let all = cores();
+        if unsafe { libc::CPU_COUNT(&all) } < 2 { return; }
+        std::thread::spawn(move || {
+            super::ALL_CORES.get_or_init(|| all);
+            let mut one: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+            unsafe { libc::CPU_SET((0..1024).find(|&c| libc::CPU_ISSET(c, &all)).unwrap(), &mut one); libc::sched_setaffinity(0, std::mem::size_of_val(&one), &one); }
+            let (before, after) = std::thread::spawn(move || { let b = cores(); super::unpin(); (b, cores()) }).join().unwrap();
+            assert!(unsafe { libc::CPU_EQUAL(&before, &one) && libc::CPU_EQUAL(&after, &all) });
+        }).join().unwrap();
+    }
     #[test]
     fn the_slow_cores_are_for_work_nobody_waits_for() {
-        for (p, is) in [("/System/Library/CoreServices/iconservicesagent", true), ("/private/var/x/Stocks.app/PlugIns/StocksWidget.appex/StocksWidget", true),
+        for (p, is) in [("/System/Library/CoreServices/iconservicesagent", true), ("/x/STExtractionService.xpc/STExtractionService", true), ("/private/var/x/Stocks.app/PlugIns/StocksWidget.appex/StocksWidget", true),
             ("/System/Library/CoreServices/SpringBoard.app/SpringBoard", false), ("/x/WebContentExtension.appex/com.apple.WebKit.WebContent", false)] {
             assert_eq!(super::aside(p), is, "{p}");
         }
         // Poco F7: two of 2.0 GHz, three of 3.0, two of 2.8, one of 3.2.
         let f7 = [20, 20, 30, 30, 30, 28, 28, 32].map(Some);
         assert_eq!(super::slowest(&f7), [0, 1]);
+        let half = super::slower_half(&f7, vec![0, 1]);
+        assert_eq!(half.len(), 4);
+        let top = |c: &[usize]| c.iter().map(|&c| f7[c]).max();
+        assert!(top(&half) <= super::faster(&f7, &half).iter().map(|&c| f7[c]).min());
+        assert_eq!(super::slower_half(&[Some(20), Some(20), Some(20), Some(20), Some(20), Some(20), Some(22), Some(22)], (0..6).collect()).len(), 6); // a Helio G99
+        assert!(super::wallpaper("WidgetFaceExtension") && super::wallpaper("WeatherFace") && !super::wallpaper("StocksWidget"));
+        assert_eq!(super::faster(&f7, &[0, 1]), [2, 3, 4, 5, 6, 7]);
         assert_eq!((super::slowest(&[Some(20), Some(30), None]), super::slowest(&[Some(20); 4]), super::slowest(&[None; 4])), (vec![], vec![], vec![]));
     }
 }

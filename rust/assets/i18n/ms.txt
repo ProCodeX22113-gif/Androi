@@ -40,6 +40,8 @@ Dengan Aktiviti Langsung
 Lebar {} pt
 Bar navigasi Android
 Kekal dipaparkan, supaya leretan ke atas sampai ke iOS
+Naikkan bar utama
+iOS tamat sedikit lebih tinggi, jauh daripada leretan ke atas Android
 Gambar dalam gambar
 Tetingkap iOS kecil apabila anda keluar dari app
 Kamera
@@ -257,4 +259,19 @@ Androi menjalankan sistem iOS 27.3 iPhone 18 Pro. Saiznya kira-kira 14.1 GB, jad
 Hentikan iOS dahulu
 Setiap iOS menyimpan apl dan tetapannya sendiri.
 Apl ini untuk iOS yang mana?
-Sileo hanya berfungsi dalam iOS 18
+Permulaan pertama mengambil masa beberapa minit. Biarkan Androi terbuka.
+Kertas dinding
+Dari cowabun.ga, dibuat oleh penggunanya. Perlukan internet.
+Cari
+Senarai gagal dimuatkan. Semak internet anda.
+Memuatkan…
+Tiada hasil
+Guna
+Digunakan
+Muat turun gagal. Semak internet anda.
+iOS memaparkannya apabila dimulakan semula
+Kertas dinding ada pada Skrin Kunci iOS
+iOS tidak menerima kertas dinding ini
+Kertas dinding ini rosak
+Kertas dinding ini terlalu besar
+Import tendies

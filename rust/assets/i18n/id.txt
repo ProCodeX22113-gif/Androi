@@ -40,6 +40,8 @@ Saat ada Aktivitas Langsung
 Lebar {} pt
 Bilah navigasi Android
 Tetap tampil, jadi usap ke atas selalu sampai ke iOS
+Naikkan bilah home
+iOS berakhir sedikit lebih tinggi, jauh dari usap ke atas milik Android
 Gambar dalam gambar
 Jendela iOS kecil saat kamu keluar dari aplikasi
 Kamera
@@ -257,4 +259,19 @@ Androi menjalankan sistem iOS 27.3 dari iPhone 18 Pro. Ukurannya sekitar 14.1 GB
 Hentikan iOS dulu
 Setiap iOS punya aplikasi dan pengaturannya sendiri.
 Aplikasinya masuk ke iOS mana?
-Sileo hanya berfungsi di iOS 18
+Start pertama butuh beberapa menit. Biarkan Androi terbuka.
+Wallpaper
+Dari cowabun.ga, buatan penggunanya. Perlu internet.
+Cari
+Daftar gagal dimuat. Cek internetmu.
+Memuat…
+Tidak ada hasil
+Terapkan
+Diterapkan
+Unduhan gagal. Cek internetmu.
+iOS menampilkannya saat dinyalakan lagi
+Wallpaper sudah di Layar Kunci iOS
+iOS tidak menerima wallpaper ini
+Wallpaper ini rusak
+Wallpaper ini terlalu besar
+Impor tendies

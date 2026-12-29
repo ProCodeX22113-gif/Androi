@@ -12,7 +12,7 @@ pub struct Quad {
     pub uv: [f32; 4],
     pub color: [f32; 4],
     pub color2: [f32; 4],
-    pub params: [f32; 4], // radius, kind (0 fill, 1 glyph, 2 gradient, 3 shadow), softness, border
+    pub params: [f32; 4], // radius, kind (0 fill, 1 glyph, 2 gradient, 3 shadow, 4 picture), softness, border
 }
 
 #[repr(C)]
@@ -35,6 +35,19 @@ pub struct Frame {
     pub under2: Vec<Quad>,
     pub glass2: Vec<Glass>,
     pub top: Vec<Quad>,
+    /// New pictures (RGBA, gallery::PIC) for these places.
+    pub pics: Vec<(usize, Vec<u8>)>,
+}
+
+/// Places for pictures, in columns and rows of one texture that every phone can have.
+const PICS: (u32, u32) = (6, 3);
+pub const PLACES: usize = (PICS.0 * PICS.1) as usize;
+
+/// Where a place is in the texture, half a pixel in: its neighbours do not show.
+pub fn pic_uv(place: usize) -> [f32; 4] {
+    let ((w, h), (x, y)) = (crate::gallery::PIC, (place as u32 % PICS.0, place as u32 / PICS.0));
+    let (tw, th) = ((w * PICS.0) as f32, (h * PICS.1) as f32);
+    [((x * w) as f32 + 0.5) / tw, ((y * h) as f32 + 0.5) / th, (((x + 1) * w) as f32 - 0.5) / tw, (((y + 1) * h) as f32 - 0.5) / th]
 }
 
 
@@ -91,6 +104,7 @@ pub struct Renderer {
     u_v: wgpu::Buffer,
     u_present: wgpu::Buffer,
     atlas_tex: wgpu::Texture,
+    pics: Tex,
     glass_bgl: wgpu::BindGroupLayout,
     blit_bgl: wgpu::BindGroupLayout,
     shape_bg: wgpu::BindGroup,
@@ -158,8 +172,9 @@ impl Renderer {
             texture_binding_view_dimension: None,
         });
         let atlas_view = atlas_tex.create_view(&Default::default());
+        let pics = tex(&device, crate::gallery::PIC.0 * PICS.0, crate::gallery::PIC.1 * PICS.1, WORK_FORMAT, "pictures");
 
-        let shape_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shape"), entries: &[entry_uniform(), entry_tex(1), entry_sampler()] });
+        let shape_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shape"), entries: &[entry_uniform(), entry_tex(1), entry_sampler(), entry_tex(3)] });
         let glass_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("glass"), entries: &[entry_uniform(), entry_tex(1), entry_sampler(), entry_tex(3)] });
         let blit_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("blit"), entries: &[entry_uniform(), entry_tex(1), entry_sampler()] });
         let shape_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -169,6 +184,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&atlas_view) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&pics.view) },
             ],
         });
 
@@ -213,7 +229,7 @@ impl Renderer {
         let down_pipe = Self::blit_pipe(&device, &blit_shader, &blit_layout, "fs_down", WORK_FORMAT, None);
 
         Renderer {
-            device, queue, sampler, globals, u_down, u_h, u_v, u_present, atlas_tex,
+            device, queue, sampler, globals, u_down, u_h, u_v, u_present, atlas_tex, pics,
             glass_bgl, blit_bgl, shape_bg, shape_pipe, glass_pipe, blur_pipe, copy_pipe, down_pipe,
             blit_shader, blit_layout, present_pipe: None, targets: None, screen: None, hide_screen: false, bufs: Default::default(),
         }
@@ -303,6 +319,12 @@ impl Renderer {
     pub fn render(&mut self, frame: &Frame, atlas: &mut Atlas, w: u32, h: u32, scale: f32) {
         self.ensure_targets(w, h);
         self.sync_atlas(atlas);
+        let (pw, ph) = crate::gallery::PIC;
+        for (n, px) in &frame.pics {
+            let mut to = self.pics.tex.as_image_copy();
+            to.origin = wgpu::Origin3d { x: *n as u32 % PICS.0 * pw, y: *n as u32 / PICS.0 * ph, z: 0 };
+            self.queue.write_texture(to, px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(pw * 4), rows_per_image: Some(ph) }, wgpu::Extent3d { width: pw, height: ph, depth_or_array_layers: 1 });
+        }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals { size: [w as f32, h as f32], srgb: 0.0, scale }));
         // Blur radius follows screen density so the frost looks the same on every phone.
         let spread = (scale * 0.9).max(1.0);

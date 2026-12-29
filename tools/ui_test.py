@@ -16,6 +16,7 @@ import array
 import collections
 import glob
 import gzip
+import json
 import math
 import os
 import re
@@ -186,14 +187,21 @@ def keep_gpu(n):
 def gpu_host(n):
     """Starts the GPU host: its process and socket, or None without one."""
     exe = os.environ.get("GPU_HOST")
-    if not exe:
+    if not exe or os.environ.get("NO_GPU") == "1": # as on a phone whose GPU the host refuses (Moto G54's PowerVR)
         return None, ""
     sock, log = os.path.abspath(os.path.join(OUT, "gpu.sock")), os.path.join(OUT, f"gpu-host{n}.log")
     f = open(log, "ab")
     began = f.tell()
     icd = glob.glob("/usr/share/vulkan/icd.d/lvp_icd*.json")
+    vk = dict(VK_DRIVER_FILES=icd[0] if icd else "")
+    # GPU_HIDE: extensions lavapipe is to be without, so that the host takes the way it takes on PanVK.
+    if icd and os.environ.get("GPU_HIDE"):
+        shim, lib = os.path.abspath(os.path.join(OUT, "shim.json")), json.load(open(icd[0]))["ICD"]["library_path"]
+        so = os.path.join(os.path.dirname(os.path.abspath(exe)), "libno_feedback_loop_icd.so")
+        json.dump({"file_format_version": "1.0.1", "ICD": {"library_path": so, "api_version": "1.3.0"}}, open(shim, "w"))
+        vk = dict(VK_DRIVER_FILES=shim, M2V_SHIM_DRIVER=lib, M2V_SHIM_HIDE=os.environ["GPU_HIDE"], M2V_SMALL_FLOOR="1")
     # A phone's GPU works beside its CPU: here iOS's threads must not take the software GPU's turn.
-    p = subprocess.Popen(["nice", "-n", "-6", exe, "-v", sock], env=dict(os.environ, VK_DRIVER_FILES=icd[0] if icd else ""), stdout=f, stderr=f)
+    p = subprocess.Popen(["nice", "-n", "-6", exe, "-v", "--no-pool", sock], env=dict(os.environ, **vk), stdout=f, stderr=f)
     for _ in range(300):
         if b"listening on " in open(log, "rb").read()[began:]:
             return p, sock
@@ -214,7 +222,7 @@ def app_const(name):
 def boot(n, gpu):
     gpu_env = app_const("GPU_ENV")
     # A phone at 80 %, not charging: without one iOS says "10% battery remaining" over everything.
-    env = dict(os.environ, ANDROI_PANEL=PANEL, ANDROI_AUDIO=AUDIO, ANDROI_GPU=gpu, ANDROK_TRACE_FOR=os.environ.get("ANDROK_TRACE_FOR", ""), ANDROK_LOW_STACKS="1", ANDROK_SELINUX="1", ANDROI_CAMERA=CAMERA, ANDROI_MIC=MIC, ANDROI_HAPTIC=HAPTIC, ANDROI_SYSTEM_ENV=(gpu_env if gpu else "") + ";CG_CONTEXT_SHOW_BACKTRACE=1;" + os.environ.get("ANDROI_SYSTEM_ENV", ""), ANDROI_BATTERY="80 3 0 1 300 3900 -400 3000 10",
+    env = dict(os.environ, ANDROI_PANEL=PANEL, ANDROI_AUDIO=AUDIO, ANDROI_GPU=gpu, ANDROI_GPU_ONLY=app_const("GPU_ONLY") if gpu and os.environ.get("NO_GPU") == "apps" else "", ANDROK_TRACE_FOR=os.environ.get("ANDROK_TRACE_FOR", ""), ANDROK_LOW_STACKS="1", ANDROK_SELINUX="1", ANDROI_CAMERA=CAMERA, ANDROI_MIC=MIC, ANDROI_HAPTIC=HAPTIC, ANDROI_SYSTEM_ENV=(gpu_env if gpu else "") + ";CG_CONTEXT_SHOW_BACKTRACE=1;" + os.environ.get("ANDROI_SYSTEM_ENV", ""), ANDROI_BATTERY="80 3 0 1 300 3900 -400 3000 10",
                ANDROK_OSLOG_FOR=os.environ.get("ANDROK_OSLOG_FOR") or "SpringBoard.app,PosterBoard.app,Preferences.app/Preferences,Support/chronod,WidgetRenderer,Support/assetsd,TextInput/kbd,InputUI,MobileNotes.app/MobileNotes,Spotlight.app/Spotlight,Camera.app/Camera,cameracaptured,audiomxd,mediaremoted",
                ANDROK_DUMP_FOR=os.environ.get("ANDROK_DUMP_FOR") or "kbd:15,InputUI:15,Spotlight.app:25,MobileNotes.app:25")
     out = open(os.path.join(OUT, f"boot{n}.out"), "wb")
@@ -814,6 +822,23 @@ def do(scr, p, n, steps, speaker):
         found = name[0] == "?" and len(scr.changes) > changes and not same(was, b"".join(scr.rows(6)))
 
 
+def wallpaper():
+    """What the app's page of wallpapers does when one is applied (rust/src/gallery.rs): iOS starts with it."""
+    import sqlite3
+    url = "https://raw.githubusercontent.com/SerStars/nugget-wallpapers/main/wallpapers/custom/RollingHills.tendies"
+    tables = ("poster", "posterAttributes", "posterRoleMembership")
+    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", "test.tendies", url], check=True)
+    out = subprocess.run(["rust/target/release/androi-ipa", "wallpaper", "test.tendies", ROOT], check=True, capture_output=True, text=True).stdout
+    db = sqlite3.connect(f"{ROOT}/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3")
+    say("schema " + str([r[0] for r in db.execute("SELECT sql FROM sqlite_master")]))
+    say("before " + str({t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables}))
+    with db:
+        for l in out.splitlines():
+            db.execute(l)
+    say("after " + str({t: db.execute(f"SELECT * FROM {t}").fetchall() for t in tables}))
+    db.close()
+
+
 def time_zone(name):
     """The phone's zone, as the app sets it before every boot (ios.rs, reset_timezone): the clock must show it."""
     d = f"{ROOT}/private/var/db/timezone"
@@ -886,6 +911,8 @@ def main():
         say(f"== boot {n}")
         if n > 1:  # as the app does before every boot
             subprocess.run(["rust/target/release/androi-ci", "ready", ROOT])
+            if os.environ.get("UI_TEST") == "ui-wallpaper":
+                wallpaper()
         time_zone("Asia/Jakarta")
         global HOST
         HOST, gpu = gpu_host(n)

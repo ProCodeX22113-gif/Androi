@@ -466,8 +466,35 @@ CROSS
 build_panvk() {
     local P=$GPU_SRC/panvk
     if [ ! -f "$P/build.sh" ]; then
+        echo "build-gpu.sh: fetching panvk (scripts/gpu-sources.sh panvk)"
+        IDROID_GPU_SRC="$GPU_SRC" "$REPO/scripts/gpu-sources.sh" panvk
+    fi
+    if [ ! -f "$P/build.sh" ]; then
         echo "build-gpu.sh: no $P/build.sh: run scripts/gpu-sources.sh panvk" >&2
         exit 1
+    fi
+    # CI's ubuntu-latest image has the NDK and Meson but not all of PanVK's LLVM/SPIR-V tools;
+    # install them as iDroid's apk.yml does. Local builds keep their own toolchain untouched.
+    # Meson picks the highest llvm-config on PATH (the runner now ships LLVM 22), and
+    # LLVMSPIRVLib must be the same major.minor, so match that LLVM instead of hardcoding 20.
+    if [ "${CI:-}" = true ] && command -v apt-get >/dev/null 2>&1; then
+        local SUDO=
+        [ "$(id -u)" = 0 ] || SUDO=sudo
+        $SUDO apt-get update -q
+        local V=22 C
+        for C in 24 23 22 21 20; do
+            if command -v "llvm-config-$C" >/dev/null 2>&1 &&
+               apt-cache show "libllvmspirvlib-$C-dev" >/dev/null 2>&1; then
+                V=$C
+                break
+            fi
+        done
+        # Newer Ubuntu (resolute) split the SPIRV-Tools pkg-config/cmake files out of spirv-tools
+        # into spirv-tools-dev; older releases only have the one package.
+        local SPIRV=spirv-tools
+        if apt-cache show spirv-tools-dev >/dev/null 2>&1; then SPIRV="$SPIRV spirv-tools-dev"; fi
+        $SUDO apt-get install -y -q bison flex glslang-tools pkg-config patch $SPIRV \
+            "clang-$V" "llvm-$V-dev" "libclang-$V-dev" "libclc-$V-dev" "libllvmspirvlib-$V-dev"
     fi
     logged "$GPU_OUT/panvk-build.log" \
         env BUILD_DIR=build-android GRALLOC=1 sh "$P/build.sh" "$NDK"

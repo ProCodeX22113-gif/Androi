@@ -135,10 +135,40 @@ pub fn set_up(root: &Path, folder: &Path, androk: &Path) -> Result<()> {
     let tweaks = folder.join("ellekit.deb").exists();
     for p in PARTS[1..].iter().filter(|p| tweaks || !["ellekit.deb", "preferenceloader.deb"].contains(&p.file)) { std::fs::copy(folder.join(p.file), jb.join("tmp").join(p.file))?; }
     run(root, androk, SET_UP)?;
+    launchctl(root);
     let _ = std::fs::remove_file(root.join(LINK));
     std::os::unix::fs::symlink("/var/jb/Applications/Sileo.app", root.join(LINK))?;
     std::fs::write(root.join(DONE), VERSION)?;
     tell_ios(root)
+}
+
+/// The bootstrap's launchctl wants a function that iOS 27 no longer has, for `launchctl userswitch`: without it no daemon
+/// of a package starts. Marked as weak, only that command misses it. At every start, as a package may bring launchctl anew.
+pub fn launchctl(root: &Path) {
+    let at = root.join(JB).join("usr/bin/launchctl");
+    let Ok(b) = std::fs::read(&at) else { return };
+    let Some(byte) = strong(&b, "_launch_active_user_switch") else { return };
+    let write = |n: u8| std::os::unix::fs::FileExt::write_all_at(&std::fs::OpenOptions::new().write(true).open(&at)?, &[n], byte as u64);
+    if let Err(e) = write(b[byte] | 1) { log::warn!("launchctl: {e}"); }
+}
+
+/// The byte of a thin Mach-O with the "weak" bit of this import (dyld_chained_import), if the bit is not set.
+fn strong(b: &[u8], name: &str) -> Option<usize> {
+    let u = |at: usize| Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize);
+    if u(0)? != 0xfeed_facf { return None; }
+    let mut at = 32;
+    for _ in 0..u(16)? {
+        if u(at)? == 0x8000_0034 {
+            let fixups = u(at + 8)?;
+            if u(fixups + 20)? != 1 { return None; }
+            return (0..u(fixups + 16)?).map(|n| fixups + u(fixups + 8).unwrap_or(0) + 4 * n).find(|&i| {
+                let Some((import, names)) = u(i).zip(u(fixups + 12)) else { return false };
+                import & 0x100 == 0 && b.get(fixups + names + (import >> 9)..).is_some_and(|s| s.starts_with(name.as_bytes()) && s.get(name.len()) == Some(&0))
+            }).map(|i| i + 1);
+        }
+        at += u(at + 4)?.max(8);
+    }
+    None
 }
 
 /// A script of the bootstrap's shell, as root.
@@ -203,6 +233,17 @@ mod tests {
         h.extend(data);
         h.resize(h.len().next_multiple_of(512), 0);
         h
+    }
+
+    #[test]
+    fn a_missing_function_becomes_weak() {
+        let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        // Header, the load command, then the fixups at 48: two imports at +28, their names at +36.
+        let mut b = words(&[0xfeed_facf, 0, 0, 0, 1, 16, 0, 0, 0x8000_0034, 16, 48, 0, 0, 0, 28, 36, 2, 1, 0, 2, 3 << 9 | 2]);
+        b.extend(b"_a\0_launch\0");
+        assert_eq!(strong(&b, "_launch"), Some(48 + 32 + 1));
+        b[81] |= 1;
+        assert_eq!((strong(&b, "_launch"), strong(&b, "_laun"), strong(&b[..60], "_a"), strong(b"x", "_a")), (None, None, None, None));
     }
 
     #[test]

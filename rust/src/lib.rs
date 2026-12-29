@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod ios;
 #[cfg(target_os = "android")]
 pub mod ios_window;
+pub mod gallery;
 pub mod ipa;
 pub mod logs;
 pub mod motion;
@@ -23,6 +24,7 @@ pub mod prep;
 pub mod root;
 pub mod sileo;
 pub mod sound;
+pub mod tendies;
 pub mod ui;
 pub mod update;
 
@@ -33,9 +35,9 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, Wind
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-/// Cargo's 0.3.0 as people read it: 0.3 (as `versionName` in app/build.gradle).
-/// The commit an APK of GitHub Actions was built from, its first seven digits: all are 0.3 until the owner says so.
+/// The commit an APK of GitHub Actions was built from, its first seven digits: all are 0.4 until the owner says so.
 pub fn build() -> &'static str { option_env!("GITHUB_SHA").and_then(|s| s.get(..7)).unwrap_or("local") }
+/// Cargo's 0.4.0 as people read it (as `versionName` in app/build.gradle). "Tested": the testers' builds before 0.4 itself.
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"));
 
 static DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -58,6 +60,7 @@ pub async fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_
         .await
         .ok()?;
     log::info!("GPU: {:?}", adapter.get_info());
+    let _ = ios::GPU_NAME.set(adapter.get_info().name);
     let desc = wgpu::DeviceDescriptor {
         label: Some("androi"),
         required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
@@ -121,6 +124,7 @@ impl App {
             self.ui.top = top as f32 / s;
             self.ui.bottom = bottom as f32 / s;
             self.insets_ok = true;
+            if let Some(n) = android::gesture_bar() { ios::GESTURES.store(n, std::sync::atomic::Ordering::Relaxed); }
         }
     }
     #[cfg(not(target_os = "android"))]
@@ -310,6 +314,13 @@ pub fn run(event_loop: EventLoop<()>) {
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     if let Some(p) = app.internal_data_path() { let _ = DATA_DIR.set(p); }
+    // Android 12 and older give an app no TMPDIR, and Rust's own answer there is a folder no app may write to: androk's self-test
+    // ended with 134 before iOS began (#12). None of our threads runs yet.
+    if std::env::var_os("TMPDIR").is_none() {
+        let tmp = data_dir().join("tmp");
+        let _ = std::fs::create_dir_all(&tmp);
+        unsafe { std::env::set_var("TMPDIR", tmp); }
+    }
     logs::init();
     android::init(&app);
     log::info!("Android SDK {}", android::sdk());

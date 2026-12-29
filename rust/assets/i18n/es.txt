@@ -40,6 +40,8 @@ Con Actividades en Vivo
 {} pt de ancho
 Barra de navegación de Android
 Siempre visible, para que deslizar arriba llegue a iOS
+Subir la barra de inicio
+iOS termina un poco más arriba, lejos del gesto de Android
 Imagen en imagen
 Una ventana pequeña de iOS al salir de la app
 Cámara
@@ -257,4 +259,19 @@ Androi ejecuta el sistema iOS 27.3 del iPhone 18 Pro. Ocupa unos 14.1 GB, así q
 Primero detén iOS
 Cada iOS conserva sus propias apps y ajustes.
 ¿Qué iOS recibe la app?
-Sileo solo funciona en iOS 18
+El primer inicio tarda unos minutos. Mantén Androi abierto.
+Fondos
+De cowabun.ga, hechos por sus usuarios. Necesita internet.
+Buscar
+No se pudo cargar la lista. Revisa tu internet.
+Cargando…
+No se encontró nada
+Aplicar
+Aplicado
+La descarga falló. Revisa tu internet.
+iOS lo mostrará en su próximo inicio
+El fondo está en la pantalla bloqueada de iOS
+iOS no aceptó el fondo
+Este fondo está dañado
+Este fondo es demasiado grande
+Importar tendies

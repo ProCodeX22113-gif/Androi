@@ -186,6 +186,25 @@ pub fn fetch_file(url: &str, to: &std::path::Path) -> std::io::Result<()> {
     }).unwrap_or_else(|| "no answer from Java".into());
     if failed.is_empty() { Ok(()) } else { Err(std::io::Error::other(format!("the download failed ({failed})"))) }
 }
+/// A small picture of the first frame of what is at `url`, as a PNG.
+pub fn preview(url: &str, to: &std::path::Path) -> std::io::Result<()> {
+    let (w, h) = crate::gallery::PIC;
+    ask(jni_str!("preview"), &format!("{url}\n{}\n{w}\n{h}", to.display()))
+}
+/// All of these statements in a database, or none.
+pub fn sqlite(db: &std::path::Path, statements: &[String]) -> std::io::Result<()> { ask(jni_str!("sqlite"), &format!("{}\n{}", db.display(), statements.join("\n"))) }
+/// Calls a `String name(String)` method of MainActivity that answers what went wrong.
+fn ask(name: &'static jni::strings::JNIStr, arg: &str) -> std::io::Result<()> {
+    let failed = with_env(|env, act| {
+        let a = jstr(env, arg)?;
+        let s = env.call_method(act, name, jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(&a)])?.l()?;
+        Ok(env.cast_local::<jni::objects::JString>(s)?.to_string())
+    }).unwrap_or_else(|| "no answer from Java".into());
+    if failed.is_empty() { Ok(()) } else { Err(std::io::Error::other(failed)) }
+}
+/// Asks for words to look for; the answer comes through `searched`.
+pub fn search(now: &str) { call_s(jni_str!("search"), &format!("{}\n{now}", crate::i18n::tr("Search"))); }
+pub fn searched() -> Option<String> { get_s(jni_str!("searched")) }
 /// The folder of the app's native files (androk is `libandrok.so` there).
 pub fn native_dir() -> Option<String> { get_s(jni_str!("nativeDir")) }
 /// Share logs: Java zips the logs in `files/` with this device summary (LogShare).
@@ -195,6 +214,9 @@ pub fn open_url(u: &str) { call_s(jni_str!("openUrl"), u); }
 pub fn settings_page(action: &str) { call_s(jni_str!("settingsPage"), action); }
 /// Android's feature flag for its limit on an app's processes, when it is set.
 pub fn process_monitor() -> Option<String> { get_s(jni_str!("processMonitor")) }
+
+/// How high Android's own swipe up begins, in pixels.
+pub fn gesture_bar() -> Option<u32> { get_s(jni_str!("gestureBar"))?.parse().ok() }
 
 /// Top and bottom system bar insets in pixels, or None while the view is not attached yet.
 pub fn system_bar_insets() -> Option<(i32, i32)> {

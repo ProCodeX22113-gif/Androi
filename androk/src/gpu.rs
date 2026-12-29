@@ -11,7 +11,11 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::RawFd;
+use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{Mutex, OnceLock};
+
+#[path = "gpu_ring.rs"]
+mod ring;
 
 const MAGIC: u32 = 0x4b4c4749; // "IGLK"
 const SCALARS: usize = 16;
@@ -33,6 +37,8 @@ const SWAP: u32 = 15;
 const SHOWN: u32 = 16;
 const FRAME_THREAD: u32 = 17;
 const SURFACE_POLL: u32 = 18;
+const METHOD_NO_REPLY: u32 = 21;
+const ATTACH_RING: u32 = 22;
 
 const RECORD_MAGIC: u32 = 0x56444749; // "IGDV"
 const WIRE_VERSION: u32 = 3;
@@ -40,10 +46,16 @@ const WIRE_VERSION: u32 = 3;
 pub const RGFX: u32 = 0x52474658; // 'RGFX': the bundle's own client
 pub const RGSE: u32 = 0x52475345; // 'RGSE': a shared event's port, a kernel object of its own (ipc.rs, Kobj::IoEvent)
 const IOGPU_DEVICE: u32 = 1;
+const SEL_DOORBELL: u32 = 0;
+const SEL_FEATURES: u32 = 3;
+const SEL_SUBMIT_BATCH: u32 = 5;
+const SEL_SURFACE_RETIRE: u32 = 9;
+const SEL_SUBMIT: u32 = 0x105;
 const SEL_OPEN_CONTEXT: u32 = 0x100;
 const SEL_FREE: u32 = 0x102;
 const SEL_WAIT_COMPLETIONS: u32 = 0x107;
 const SEL_SURFACE_BLOCK: u32 = 0x109;
+const SEL_SURFACE_WRITES: u32 = 0x10c;
 
 pub const UNSUPPORTED: i32 = 0xE00002C7u32 as i32;
 const BAD_ARGUMENT: i32 = 0xE00002C2u32 as i32;
@@ -175,6 +187,11 @@ fn device() -> Option<&'static Device> {
 
 /// Whether there is a GPU: the registry has the accelerator only then.
 pub fn present() -> bool { device().is_some() }
+/// Whether this process draws with it. With the CPU renderer only a few programs do (ANDROI_GPU_ONLY): the others still ask the
+/// host for the pages of the surfaces those drew on.
+pub fn here() -> bool { !unsafe { crate::iokit::NO_GPU } && present() }
+/// Whether the program is kept from the GPU: `only` names those that are not, all where it is empty.
+pub fn kept_from(program: &str, only: &str) -> bool { !only.is_empty() && !only.split(',').any(|n| program.rsplit('/').next() == Some(n)) }
 /// What an IOSurface's rows are aligned to.
 pub fn row_alignment() -> u64 { device().map_or(64, |d| d.row_alignment) }
 
@@ -219,6 +236,69 @@ fn take(d: &Device) -> Option<(RawFd, u32)> {
 fn give(fd: RawFd, generation: u32, good: bool) {
     let mut c = me();
     if good && generation == c.generation { c.idle.push(fd); } else { unsafe { libc::close(fd) }; }
+}
+
+/// The ring of this process (gpu_ring.rs): None before its first call, Some(None) where the host has no ring.
+/// Taken before `C`, never after it.
+struct Calls { ring: Option<Option<ring::Ring>>, pid: u32 }
+static CALLS: Mutex<Calls> = Mutex::new(Calls { ring: None, pid: 0 });
+/// A call went into the ring without a wait for its end, and none after it was answered.
+static BEHIND: AtomicBool = AtomicBool::new(false);
+
+/// For a fork: no other thread is in the middle of a call (run/proc.rs).
+pub fn still() -> Option<impl Sized> { Some((CALLS.try_lock().ok()?, C.try_lock().ok()?)) }
+
+/// The ring for a call, made at the first. Err: the host is gone.
+fn calls(d: &Device) -> Result<std::sync::MutexGuard<'static, Calls>, i32> {
+    let mut c = CALLS.lock().unwrap();
+    let pid = std::process::id();
+    if c.pid != pid { *c = Calls { ring: None, pid }; BEHIND.store(false, SeqCst); }
+    if c.ring.is_none() {
+        let (fd, _) = take(d).ok_or(NOT_READY)?;
+        let ring = match exchange(fd, &request(ATTACH_RING, 0, 0, 0, 0, 1, 0, 0, &[]), &[]) {
+            Some((rp, Some(memory))) if rp.result == 0 && rp.out[0] == ring::SIZE as u64 => ring::Ring::map(memory, fd),
+            other => {
+                if let Some((_, Some(f))) = other { unsafe { libc::close(f) }; }
+                unsafe { libc::close(fd) };
+                None
+            }
+        };
+        if ring.is_none() { log("androk: the GPU's host has no call ring; its calls go over the socket"); }
+        c.ring = Some(ring);
+    }
+    Ok(c)
+}
+
+/// Whether the host answers the call at once, whatever the GPU does: only such a call may use the ring, where all others of
+/// the process wait for its answer. A block's release is answered once the frames that use it are done, and room for a new
+/// one may wait for that; such a frame can wait for the display's signal, which waits behind the ring: iOS stood still for good.
+fn is_quick(sel: u32, struct_in: &[u8]) -> bool {
+    matches!(sel, SEL_DOORBELL | SEL_FEATURES | SEL_SUBMIT_BATCH | SEL_SURFACE_RETIRE | SEL_SURFACE_WRITES)
+        // All but the commands that make libraries and pipelines.
+        || sel == SEL_SUBMIT && !struct_in.first_chunk().is_some_and(|b| matches!(u32::from_le_bytes(*b), 524..=526 | 530 | 531 | 558 | 569))
+}
+
+/// A call through the ring. Ok(None): there is no ring.
+fn through_ring(d: &Device, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u64, n_out: usize) -> Result<Option<(Reply, u32)>, i32> {
+    // Its answer would say nothing that the bundle uses: the ring's doorbell, a surface given up.
+    let one_way = n_out == 0 && struct_in.is_empty() && (sel == SEL_DOORBELL && inp.len() == 1 && (1..=u32::MAX as u64).contains(&inp[0]) || sel == SEL_SURFACE_RETIRE && inp.len() == 2);
+    let rq = request(if one_way { METHOD_NO_REPLY } else { METHOD }, 0, 0, sel, inp.len(), n_out, struct_in.len(), struct_out_max, inp);
+    let mut c = calls(d)?;
+    let Some(Some(r)) = &c.ring else { return Ok(None) };
+    let got = if one_way { r.send(&rq, struct_in, false).map(|_| Reply::default()) } else { r.exchange(&rq, struct_in).and_then(|b| decode(&b)) };
+    match got {
+        Some(rp) => { BEHIND.store(one_way, SeqCst); Ok(Some((rp, me().generation))) }
+        None => {
+            if let Some(Some(r)) = c.ring.take() { r.close(); }
+            Err(ABORTED)
+        }
+    }
+}
+
+/// The host has done all that went into the ring so far; for a request that goes another way.
+fn catch_up() {
+    if !BEHIND.load(SeqCst) { return; }
+    if let Some(d) = device() { let _ = through_ring(d, SEL_FEATURES, &[], &[], 0, 3); }
 }
 
 /// A request of no client's (the surfaces' and the display's), on a connection kept for those.
@@ -270,6 +350,7 @@ pub fn released_surfaces(ids: &[u32]) -> u64 {
 /// with this refresh period. Some(whether the screen has its own copy of it already), None where the
 /// host cannot (no app layer, or no picture of the surface): the caller shows the surface's pages.
 pub fn present_surface(id: u32, since: u64, period: u64, swap: u32, not_before: u64) -> Option<bool> {
+    catch_up();
     let (rp, _) = plain(PRESENT, &[id as u64, since, period, swap as u64, not_before], 1)?;
     (rp.result == 0).then_some(rp.out[0] == 1)
 }
@@ -286,6 +367,7 @@ pub fn event_method(name: u64, sel: u32, inp: &[u64], out: &mut [u64]) -> i32 {
     let (op, n) = match sel { 10 => (EVENT_EXPORT, 1), 11 => (EVENT_IMPORT, 2), _ => return UNSUPPORTED };
     if inp.len() != 3 || out.len() != n { return UNSUPPORTED; }
     if me().opens == 0 { return BAD_ARGUMENT; }
+    catch_up();
     let Some((fd, generation)) = device().and_then(take) else { return NOT_READY };
     let r = exchange(fd, &request(op, 0, 0, 0, 4, n, 0, 0, &[name, inp[0], inp[1], inp[2]]), &[]);
     give(fd, generation, r.is_some());
@@ -303,6 +385,7 @@ pub fn event_signal(name: u64, value: u64) { plain(EVENT_SIGNAL, &[name, value],
 pub enum Swapped { Separate, Panel, Held, Copied, Released }
 /// present_surface with an event to wait for and one to signal once the surface is off the glass (name, value).
 pub fn swap(id: u32, since: u64, period: u64, swap: u32, not_before: u64, wait: (u64, u64), ms: u64, signal: (u64, u64)) -> Swapped {
+    catch_up();
     match plain(SWAP, &[id as u64, since, period, wait.0, wait.1, ms, signal.0, signal.1, swap as u64, not_before], 1) {
         Some((rp, _)) if rp.result != 0 => Swapped::Separate,
         Some((rp, _)) => match rp.out[0] { 0 | 1 => Swapped::Separate, 3 => Swapped::Held, 4 => Swapped::Copied, 5 => Swapped::Released, _ => Swapped::Panel },
@@ -327,10 +410,10 @@ pub fn shown() -> Option<Vec<Shown>> {
 }
 
 /// This thread carries the screen's frames (`compositor`: it gives the swaps): the host puts it under
-/// Android's performance hint, which keeps it on a fast core at a fast clock. After iDroid's gpu.cpp.
+/// Android's performance hint, which keeps it on a fast core at a fast clock; an app's gets it at once, for its start. After iDroid's gpu.cpp.
 pub fn frame_thread(compositor: bool) {
     let tid = unsafe { libc::syscall(libc::SYS_gettid) } as u64;
-    let r = plain(FRAME_THREAD, &[tid, compositor as u64], 0);
+    let r = plain(FRAME_THREAD, &[tid, if compositor { 1 } else { 2 }], 0);
     log(&format!("androk: frame thread {tid} hinted: {:?}", r.map(|(rp, _)| rp.result)));
     #[cfg(target_arch = "aarch64")]
     crate::run::thread::frame();
@@ -379,12 +462,19 @@ pub fn method(t: u32, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u
     }
     #[cfg(target_arch = "aarch64")]
     if sel == SEL_WAIT_COMPLETIONS { crate::run::thread::hears_the_gpu(); }
-    let (fd, generation) = take(d).ok_or(NOT_READY)?;
-    let rq = request(METHOD, 0, 0, sel, inp.len(), out.len(), struct_in.len(), struct_out_max, inp);
-    let r = exchange(fd, &rq, struct_in);
-    give(fd, generation, r.is_some());
-    let Some((rp, extra)) = r else { return Err(if sel == SEL_WAIT_COMPLETIONS { NOT_OPEN } else { ABORTED }) };
-    if let Some(f) = extra { unsafe { libc::close(f) }; }
+    let (rp, generation) = match if is_quick(sel, struct_in) { through_ring(d, sel, inp, struct_in, struct_out_max, out.len())? } else { None } {
+        Some(r) => r,
+        None => {
+            if sel != SEL_WAIT_COMPLETIONS { catch_up(); }
+            let (fd, generation) = take(d).ok_or(NOT_READY)?;
+            let rq = request(METHOD, 0, 0, sel, inp.len(), out.len(), struct_in.len(), struct_out_max, inp);
+            let r = exchange(fd, &rq, struct_in);
+            give(fd, generation, r.is_some());
+            let Some((rp, extra)) = r else { return Err(if sel == SEL_WAIT_COMPLETIONS { NOT_OPEN } else { ABORTED }) };
+            if let Some(f) = extra { unsafe { libc::close(f) }; }
+            (rp, generation)
+        }
+    };
     for (i, o) in out.iter_mut().enumerate() { *o = rp.out[i]; }
     let mut bytes = rp.bytes;
     bytes.truncate(struct_out_max as usize);
@@ -413,6 +503,22 @@ pub fn method(t: u32, sel: u32, inp: &[u64], struct_in: &[u8], struct_out_max: u
 
 #[cfg(test)]
 mod tests {
+    /// What waits for the GPU's work must not hold the ring that the display's signals go behind.
+    #[test]
+    fn only_the_named_programs_get_the_gpu() {
+        let only = "cameracaptured,com.apple.WebKit.GPU";
+        assert!(!super::kept_from("/usr/libexec/cameracaptured", only) && !super::kept_from("/S/GPUExtension.appex/com.apple.WebKit.GPU", only));
+        assert!(super::kept_from("/usr/libexec/backboardd", only) && super::kept_from("/S/com.apple.WebKit.WebContent", only));
+        assert!(!super::kept_from("/usr/libexec/backboardd", ""));
+    }
+
+    #[test]
+    fn a_call_that_waits_for_the_gpu_stays_off_the_ring() {
+        for sel in [super::SEL_FREE, 0x101 /* alloc */, super::SEL_WAIT_COMPLETIONS, super::SEL_SURFACE_BLOCK] { assert!(!super::is_quick(sel, &[])); }
+        assert!(!super::is_quick(super::SEL_SUBMIT, &525u32.to_le_bytes())); // makes a pipeline
+        assert!(super::is_quick(super::SEL_SUBMIT, &514u32.to_le_bytes()) && super::is_quick(super::SEL_DOORBELL, &[]));
+    }
+
     #[test]
     fn wire_sizes_match_gpu_link_h() {
         assert_eq!(super::request(4, 0, 0, 3, 0, 3, 0, 0, &[]).len(), 48 + 16 * 8);

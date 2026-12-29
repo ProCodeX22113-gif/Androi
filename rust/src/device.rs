@@ -113,15 +113,37 @@ pub fn chip_name(model: &str) -> Option<&'static str> {
         ("SM8150", "Snapdragon 855"), ("SDM845", "Snapdragon 845"), ("SM7675", "Snapdragon 7+ Gen 3"),
         ("SM7475", "Snapdragon 7+ Gen 2"), ("SM7550", "Snapdragon 7 Gen 3"), ("SM7450", "Snapdragon 7 Gen 1"),
         ("SM7435", "Snapdragon 7s Gen 2"), ("SM7325", "Snapdragon 778G"), ("SM7225", "Snapdragon 750G"),
-        ("SM7150", "Snapdragon 730"), ("SM6450", "Snapdragon 6 Gen 1"), ("SM6375", "Snapdragon 695"),
+        ("SM7150", "Snapdragon 730"), ("SM7125", "Snapdragon 720G"), ("SM6475", "Snapdragon 6 Gen 3"), ("SM6450", "Snapdragon 6 Gen 1"), ("SM6375", "Snapdragon 695"),
         ("SM6225", "Snapdragon 680"), ("SM6125", "Snapdragon 665"), ("SM6115", "Snapdragon 662"),
         ("SM4350", "Snapdragon 480"), ("SM4250", "Snapdragon 460"),
-        ("MT6789", "Helio G99"), ("MT6785", "Helio G90T"), ("MT6769", "Helio G85"), ("MT6768", "Helio G85"),
+        ("MT6789", "Helio G99"), ("MT6855", "Dimensity 7020"), ("MT6785", "Helio G90T"), ("MT6769", "Helio G85"), ("MT6768", "Helio G85"),
         ("MT6765", "Helio G35"), ("MT6833", "Dimensity 700"), ("MT6877", "Dimensity 1080"),
         ("MT6895", "Dimensity 8100"), ("MT6983", "Dimensity 9000"), ("MT6985", "Dimensity 9200"),
     ];
     let m = model.trim().to_ascii_uppercase();
     NAMES.iter().find(|(k, _)| m.starts_with(k)).map(|(_, v)| *v)
+}
+
+/// Whether `/proc/cpuinfo` names a Samsung Mongoose-M5 core (MIDR implementer 0x53, part 0x004):
+/// the Galaxy S20/S20+/Note20 Exynos 990 cluster. Its cores fault iOS guests and panic the stock
+/// kernel; iDroid keeps its kernel on cores 0-5 (Pin.java, tiann/iDroid#1961).
+pub fn mongoose_m5() -> bool {
+    std::fs::read_to_string("/proc/cpuinfo").is_ok_and(|cpu| has_mongoose_m5(&cpu))
+}
+
+fn has_mongoose_m5(cpu: &str) -> bool {
+    let hex = |l: &str| l.split_once(':').and_then(|(_, v)| {
+        let v = v.trim().trim_start_matches("0x").trim_start_matches("0X");
+        u64::from_str_radix(v, 16).ok()
+    });
+    let mut implementer = None;
+    for l in cpu.lines() {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with("processor") { implementer = None; }
+        else if l.starts_with("CPU implementer") { implementer = hex(l); }
+        else if implementer == Some(0x53) && l.starts_with("CPU part") && hex(l) == Some(0x004) { return true; }
+    }
+    false
 }
 
 /// "5.10.198-android12-9-..." -> (5, 10)
@@ -238,5 +260,21 @@ mod tests {
         assert!(!limited(30, None), "Android 11 has no limit");
         assert!(limited(36, None) && limited(34, Some("true".into())));
         assert!(!limited(34, Some("false".into())), "Developer options or ADB lifted it");
+    }
+
+    #[test]
+    fn exynos_990_m5() {
+        // Galaxy S20+ (Exynos 990): A55 0-3, A76 4-5, Mongoose-M5 6-7.
+        let exynos = "processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n\n\
+                      processor\t: 6\nCPU implementer\t: 0x53\nCPU part\t: 0x004\n";
+        assert!(has_mongoose_m5(exynos));
+        let sd = "processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n\n\
+                  processor\t: 7\nCPU implementer\t: 0x51\nCPU part\t: 0x805\n";
+        assert!(!has_mongoose_m5(sd));
+        let m4 = "processor\t: 0\nCPU implementer\t: 0x53\nCPU part\t: 0x003\n";
+        assert!(!has_mongoose_m5(m4), "only the M5 has the Exynos 990 fault");
+        // An implementer from the previous block must not pair with a part in the next one.
+        let split = "CPU implementer\t: 0x53\n\nCPU part\t: 0x004\n";
+        assert!(!has_mongoose_m5(split));
     }
 }

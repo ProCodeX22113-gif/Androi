@@ -119,7 +119,7 @@ fn x1_rewrite(code: &[(u64, u64)], at: u64) -> Result<u64, String> {
     let mut rooms = [crate::rewrite::Room { at, size: X1_ROOM, words: vec![] }];
     for &(addr, size) in code {
         let words = unsafe { std::slice::from_raw_parts_mut(addr as *mut u32, (size / 4) as usize) };
-        crate::rewrite::x1_code(words, addr, &mut rooms)?;
+        crate::rewrite::x1_code(words, addr, &mut rooms, crate::rewrite::no_unscaled())?;
         clear_cache(addr, size);
     }
     let words = &rooms[0].words;
@@ -341,6 +341,7 @@ extern "C" fn on_fault(sig: i32, info: *mut libc::siginfo_t, ctx: *mut libc::c_v
         unsafe { (*(ctx as *mut libc::ucontext_t)).uc_mcontext.pc += 4 };
         return on_sigsys(sig, info, ctx);
     }
+    if sig == libc::SIGILL && crate::isa::on_sigill(ctx as *mut libc::ucontext_t) { return; }
     if signal::fault(sig, addr, unsafe { &mut *(std::ptr::addr_of_mut!((*(ctx as *mut libc::ucontext_t)).uc_mcontext.regs) as *mut fast::Regs) }) { return; }
     crate::ipc::stay_if_ending(); // exit() has begun: this thread lives on without its ports
     let mut s = format!("androk: guest crashed: signal {sig} at pc {:#x} (fault address {addr:#x}) lr {:#x} sp {:#x}", m.pc, m.regs[30], m.sp);
@@ -506,7 +507,8 @@ pub fn run(o: Options) -> Result<(), String> {
         // No GPU for cameracaptured (iDroid's --gpu-not) unless the camera is on:
         // it compiles some 470 video pipelines as it starts, holding the GPU host for minutes
         // while SpringBoard and backboardd wait.
-        crate::iokit::NO_GPU = o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured")) && !crate::camera::on();
+        crate::iokit::NO_GPU = o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured") && !crate::camera::on()
+            || crate::gpu::kept_from(p, &std::env::var("ANDROI_GPU_ONLY").unwrap_or_default()));
         crate::ipc::WHERE = || frames(sys::LAST.with(|c| c.get()).2);
         crate::ipc::LOG = log; // before any path is opened: path traces go through it
         crate::shm::LOG = log;
@@ -525,6 +527,7 @@ pub fn run(o: Options) -> Result<(), String> {
     crate::rewrite::BRK.store(std::env::var_os("ANDROK_BRK").is_some(), std::sync::atomic::Ordering::Relaxed);
     let pac = pac_off();
     log(&format!("androk {}: {} (LSE {lse}, PAC {pac}) at {:.2} s", env!("CARGO_PKG_VERSION"), o.argv.join(" "), crate::ipc::monotonic().as_secs_f64()));
+    if o.argv[0].ends_with("/com.apple.WebKit.GPU") { crate::iosurface::TELLS.store(true, std::sync::atomic::Ordering::Relaxed); }
     if o.argv[0].contains("/containers/Bundle/Application/") {
         if let Ok(p) = fs.host(o.argv[0].as_bytes(), true) {
             let own = std::fs::File::open(&p).and_then(|f| crate::codesign::Mapped::new(&f, false)).ok().and_then(|f| crate::codesign::parse(&f)).unwrap_or_default();
@@ -592,7 +595,8 @@ pub fn run(o: Options) -> Result<(), String> {
     // Which plug-in for the cameras dyld takes (cache.rs, drop_camera).
     if unsafe { OSLOG_DEBUG } && o.argv.first().is_some_and(|p| p.ends_with("/cameracaptured")) { env.push("DYLD_PRINT_SEARCHING=1".into()); }
     // Drawn on the CPU, Core Animation's asynchronous layers can stall or abort backboardd (iDroid's Kernel.java).
-    if std::env::var("ANDROI_GPU").map_or(true, |g| g.is_empty()) && !env.iter().any(|e| e.starts_with("CA_DISABLE_ASYNCHRONOUS=")) {
+    let cpu = std::env::var("ANDROI_GPU").map_or(true, |g| g.is_empty()) || std::env::var("ANDROI_GPU_ONLY").is_ok_and(|o| !o.is_empty());
+    if cpu && !env.iter().any(|e| e.starts_with("CA_DISABLE_ASYNCHRONOUS=")) {
         env.push("CA_DISABLE_ASYNCHRONOUS=1".into());
     }
     if o.argv[0] == "/sbin/launchd" { std::thread::spawn(crate::jetsam::run); }

@@ -6,7 +6,7 @@ use crate::firmware;
 use crate::prep::{self, Step};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +21,9 @@ pub enum Phase {
 }
 
 pub struct Status { pub phase: Phase, pub lines: Vec<String> }
+
+/// Whether the Exynos 990 note was already shown this run.
+static OFF_M5: AtomicBool = AtomicBool::new(false);
 
 static S: Mutex<Status> = Mutex::new(Status { phase: Phase::Idle, lines: Vec::new() });
 
@@ -77,6 +80,7 @@ pub fn prepare(ipsw: std::fs::File, fetch: fn(&str) -> std::io::Result<Vec<u8>>)
 /// prep made them, in both places: on some phones /var is a real folder, not iOS's link to private/var.
 pub fn ready(root: &std::path::Path) -> Result<(), String> {
     install_drivers(root);
+    crate::sileo::launchctl(root);
     disable_daemons(root);
     if let Err(e) = prune_launchd(root) { prep_log(&format!("launchd jobs: not pruned ({e})")); }
     first_boot_done(root);
@@ -111,6 +115,7 @@ pub fn boot(androk: PathBuf) {
             Ok(()) => line(&format!("timezone: {}", zone(&root))),
             Err(e) => line(&format!("timezone: its link could not be put back ({e})")),
         }
+        crate::gallery::settle(&root);
         let audio = crate::data_dir().join("audio.sock");
         let _ = std::fs::remove_file(&audio);
         std::thread::spawn({ let p = audio.clone(); move || crate::sound::play(p) });
@@ -135,8 +140,8 @@ pub fn boot(androk: PathBuf) {
         let (battery, network) = ("", "");
         // Without iDroid's Metal driver in the root, the GPU host has no one to serve.
         let cpu = cpu_chosen();
-        let gpu = if cpu { line("renderer: CPU, chosen in Settings"); None }
-            else if root.join("System/Library/Extensions/reims-graphics.bundle").exists() {
+        if cpu { line("renderer: CPU, chosen in Settings"); }
+        let gpu = if root.join("System/Library/Extensions/reims-graphics.bundle").exists() {
                 let _ = std::fs::remove_file(crate::data_dir().join("gpu-host.log"));
                 start_gpu(&androk)
             }
@@ -147,6 +152,8 @@ pub fn boot(androk: PathBuf) {
             CPU_NOTICE.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if gpu.is_some() { let androk = androk.clone(); std::thread::spawn(move || keep_gpu(&androk)); }
+        let poor = gpu.is_some() && !cpu && DRIVER.lock().unwrap().starts_with("PanVK");
+        if poor && icons(&root).is_err() { line("icons: not drawn anew"); }
         let runs: [Vec<String>; 2] = [
             vec!["--log".into(), log.to_string_lossy().into(), "--selftest".into()],
             vec!["--root".into(), root.to_string_lossy().into(), "--log".into(), log.to_string_lossy().into(), "/sbin/launchd".into()],
@@ -157,11 +164,46 @@ pub fn boot(androk: PathBuf) {
             if code != 0 || !busy() { break; }
             let mut cmd = std::process::Command::new(&androk);
             std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-            code = match cmd.args(&args).env("ANDROK_TRACE_FOR", "").env("ANDROK_OSLOG_FOR", "").env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12").env("ANDROI_HZ", refresh().to_string()).env("ANDROI_SMOOTH", smooth().to_string()).env("ANDROI_PANEL", &panel).env("ANDROI_AUDIO", &audio).env("ANDROI_HAPTIC", &haptic).env("ANDROI_BATTERY", &battery).env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
+            // Exynos 990's Mongoose-M5 cores fault and panic the stock kernel on iOS guests: keep
+            // androk (and everything it spawns) on cores 0-5 (iDroid Pin.java, tiann/iDroid#1961).
+            if crate::device::mongoose_m5() {
+                if !OFF_M5.swap(true, Relaxed) { line("CPU: keeping iOS off the Mongoose-M5 cores (Exynos 990)"); }
+                unsafe {
+                    use std::os::unix::process::CommandExt;
+                    cmd.pre_exec(|| {
+                        let mut set: libc::cpu_set_t = std::mem::zeroed();
+                        for c in 0..6 { libc::CPU_SET(c, &mut set); }
+                        libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set);
+                        Ok(())
+                    });
+                }
+            }
+            code = match cmd.args(&args)
+                .env("ANDROK_TRACE_FOR", "")
+                .env("ANDROK_OSLOG_FOR", "")
+                .env("ANDROK_DUMP_FOR", "SpringBoard:300,backboardd:300,/lsd:300,online-auth-agent:300,YouTube.app/YouTube:12")
+                .env("ANDROI_HZ", rate().to_string())
+                .env("ANDROI_SMOOTH", smooth().to_string())
+                .env("ANDROI_PANEL", &panel)
+                .env("ANDROI_AUDIO", &audio)
+                .env("ANDROI_HAPTIC", &haptic)
+                .env("ANDROI_BATTERY", &battery)
+                .env("ANDROI_GPU", gpu.as_deref().unwrap_or(""))
                 .env("ANDROI_SYSTEM_ENV", [if gpu.is_some() { GPU_ENV } else { "" }, if build(&root).starts_with("24") { ENV_27 } else { "" }].join(";"))
-                .env("ANDROI_NET", &network).env("ANDROI_SCREEN", screen()).env("ANDROI_CAMERA", &camera).env("ANDROI_LENSES", lenses).env("ANDROI_MIC", &mic).env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" }).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn() {
+                .env("ANDROI_GPU_ONLY", if cpu && gpu.is_some() { GPU_ONLY } else { "" })
+                .env("ANDROI_CPU_ICONS", if poor { "1" } else { "" })
+                .env("ANDROI_NET", &network)
+                .env("ANDROI_SCREEN", screen())
+                .env("ANDROI_CAMERA", &camera)
+                .env("ANDROI_LENSES", lenses)
+                .env("ANDROI_MIC", &mic)
+                .env("ANDROI_TWEAKS", if setting("tweaks", false) { "1" } else { "" })
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn() {
                 Ok(mut c) => {
                     mine = Some(c.id() as i32);
+                    BEFORE.store(FRAMES.load(Relaxed), Relaxed);
                     *CHILD.lock().unwrap() = mine;
                     let err = c.stderr.take();
                     let t = std::thread::spawn(move || if let Some(e) = err { for l in std::io::BufReader::new(e).lines().map_while(Result::ok) { line(&l); } });
@@ -448,6 +490,10 @@ fn install_drivers(root: &std::path::Path) {
 static CPU_NOTICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn take_cpu_notice() -> bool { CPU_NOTICE.swap(false, std::sync::atomic::Ordering::Relaxed) }
 
+/// The programs that use the GPU though the CPU draws iOS's screen (the CPU renderer, where a GPU is there): the camera's pictures and
+/// web pages are made with Metal, and stayed empty. After iDroid's "services only" (gpu/README.md).
+const GPU_ONLY: &str = "cameracaptured,com.apple.WebKit.GPU";
+
 /// What iOS's daemons are told with the GPU host, as iDroid's boot tells them: CoreAnimation and
 /// RenderBox leave out what the host's Metal does not carry (precompiled pipelines, compute blurs).
 const GPU_ENV: &str = "CA_DISABLE_PRECOMPILED_PIPELINES=1;CA_DISABLE_COMPRESSED_CG_IMAGES=1;RB_DISABLE_GPU=1;CA_DISABLE_COMPUTE_BLUR=1;CA_DISABLE_BACKDROP_COMPUTE=1;CA_DISABLE_COMPUTE_COPY_BASE_MIP=1;CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1";
@@ -457,6 +503,14 @@ const GPU_ENV: &str = "CA_DISABLE_PRECOMPILED_PIPELINES=1;CA_DISABLE_COMPRESSED_
 const ENV_27: &str = "CA_FRAME_RATE_POLICY=2";
 
 static GPU: Mutex<Option<std::process::Child>> = Mutex::new(None);
+
+/// The phone's GPU, as its own driver names it (lib.rs).
+pub static GPU_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Turnip without compressed pictures (UBWC), iDroid's "Safe": with them parts of iOS's screen flickered, as what one driver writes
+/// compressed another reads wrong (its docs/gpu/adreno-740-turnip.md). On an Adreno 710 (Galaxy A36, iOS 27.3) whole tiles of the
+/// wallpaper were black too: there it draws straight into memory, iDroid's "Sysmem Fallback".
+fn turnip_env(gpu: &str) -> &'static str { if gpu.ends_with(" 710") { "TU_DEBUG=sysmem,noubwc" } else { "TU_DEBUG=noubwc" } }
 
 /// Starts the GPU's host (androgpu/reims: gpu-host, beside androk among the app's native
 /// libraries) and waits for its socket, which it opens once it has a device. None: no host in
@@ -513,7 +567,14 @@ pub fn cpu_chosen() -> bool { std::fs::read_to_string(crate::data_dir().join("re
 pub fn choose_cpu(cpu: bool) { let _ = std::fs::write(crate::data_dir().join("renderer"), if cpu { "cpu" } else { "gpu" }); }
 
 /// iOS's refreshes a second (Settings, file data/refresh): the XR's own 60 unless chosen.
-pub fn refresh() -> u32 { std::fs::read_to_string(crate::data_dir().join("refresh")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| REFRESH.contains(h)).unwrap_or(60) }
+pub fn refresh() -> u32 { chosen_refresh().min(fastest(GPU_NAME.get().map_or("", |n| n), firmware::current().island)) }
+/// The highest rate offered. An Adreno 710 takes 7 to 11 ms for a picture of iOS 27: of 240 at 120 Hz, 187 to 222 came too late.
+pub fn fastest(gpu: &str, ios27: bool) -> u32 { if ios27 && gpu.ends_with(" 710") { 60 } else { 120 } }
+fn chosen_refresh() -> u32 { std::fs::read_to_string(crate::data_dir().join("refresh")).ok().and_then(|s| s.trim().parse().ok()).filter(|h| REFRESH.contains(h)).unwrap_or(60) }
+/// What iOS is told: 60 at most on a GPU that only PanVK's small floor takes. The first, a Mali-G57 with 120 chosen, drew 28 to 47
+/// a second, three of four too late for their refresh. After iDroid's Gpu.java.
+pub fn rate() -> u32 { let hz = refresh(); if *DRIVER.lock().unwrap() == SMALL { hz.min(60) } else { hz } }
+const SMALL: &str = "PanVK (small floor)";
 pub fn set_refresh(hz: u32) { let _ = std::fs::write(crate::data_dir().join("refresh"), hz.to_string()); }
 pub const REFRESH: [u32; 3] = [30, 60, 120];
 
@@ -542,14 +603,36 @@ pub static PHONE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
 /// iOS's screen in points and the pixels of a point, for these choices. After iDroid's PhoneDisplay (GPL-3.0): an iPhone's own shape
 /// where the window's is no phone's (tablets, unfolded ones).
-pub fn sizes(quality: usize, points: usize) -> (u32, u32, u32) { fit(quality, points, *PHONE.lock().unwrap()) }
-fn fit(quality: usize, points: usize, (w, h): (u32, u32)) -> (u32, u32, u32) {
+pub fn sizes(quality: usize, points: usize) -> (u32, u32, u32) {
+    let (w, h) = *PHONE.lock().unwrap();
+    fit(quality, points, (w, h), home_gap(h))
+}
+
+/// How high Android's own swipe up begins, in pixels (MainActivity.gestureBar).
+pub static GESTURES: AtomicU32 = AtomicU32::new(0);
+/// Samsung's Android: its swipe up is easily hit instead of iOS's home bar.
+pub fn one_ui() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let mut v = [0; 92];
+        return unsafe { libc::__system_property_get(c"ro.build.version.oneui".as_ptr(), v.as_mut_ptr()) } > 0;
+    }
+    #[cfg(not(target_os = "android"))]
+    false
+}
+/// Raise the home bar (Settings): the pixels under iOS's picture in a window this high.
+pub fn home_gap(h: u32) -> u32 { if setting("home_gap", one_ui()) { gap(h, GESTURES.load(Relaxed)) } else { 0 } }
+/// Not known: a usual phone's. Never more than a small part of the window.
+fn gap(h: u32, gestures: u32) -> u32 { if gestures == 0 { h / 36 } else { gestures.min(h / 16) } }
+fn fit(quality: usize, points: usize, (w, h): (u32, u32), gap: u32) -> (u32, u32, u32) {
     const XR: f32 = 896.0 / 414.0;
     let scale = QUALITY[quality].0;
     let fits = scale.max(2); // at 1 the points stay as they are at 2
     let (short, long) = (w.min(h), w.max(h));
     let shape = long as f32 / short.max(1) as f32;
     let phone = (XR..=21.0 / 9.0).contains(&shape);
+    // No iPhone with a home bar is shorter than the XR: a raised picture is pressed a little (under 3 %) rather than laid out for less.
+    let shape = ((long - gap) as f32 / short.max(1) as f32).max(XR);
     let wide = if POINTS[1..].contains(&points) { points }
         else if phone { *POINTS[1..].iter().filter(|p| **p <= 414 && **p as u32 * fits <= short).max().unwrap_or(&POINTS[1]) }
         else { 414 } as u32;
@@ -586,10 +669,51 @@ fn screen_changed(root: &std::path::Path, screen: &str, plain: bool) -> std::io:
     std::fs::write(mark, now)
 }
 
-/// GPU driver mode (Settings): 0 Auto, 1 System, 2 Turnip (bundled), 3 Imported.
-pub fn driver_mode() -> u8 { std::fs::read_to_string(crate::data_dir().join("driver-mode")).ok().and_then(|s| s.trim().parse().ok()).filter(|m| *m < 4).unwrap_or(0) }
+/// iOS draws an icon once and keeps it. With PanVK on a Mali-G57 the first iOS had Settings without icons, start after start; iDroid's
+/// GPU host made such ones too (its IconCache.java). There iOS's icon service draws on the CPU (ANDROI_CPU_ICONS), and what it kept
+/// before goes, once.
+fn icons(root: &std::path::Path) -> std::io::Result<()> {
+    let mark = root.join("private/var/db/.androi-icons");
+    if mark.exists() { return Ok(()); }
+    let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache");
+    match std::fs::remove_dir_all(kept) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e), _ => {} }
+    std::fs::create_dir_all(mark.parent().unwrap())?;
+    std::fs::write(mark, "")
+}
+
+/// GPU driver mode (Settings): 0 Auto, 1 System, 2 Turnip (bundled), 3 Imported, 4 PanVK (bundled).
+pub fn driver_mode() -> u8 { std::fs::read_to_string(crate::data_dir().join("driver-mode")).ok().and_then(|s| s.trim().parse().ok()).filter(|m| *m < 5).unwrap_or(0) }
 pub fn set_driver_mode(m: u8) { let _ = std::fs::write(crate::data_dir().join("driver-mode"), m.to_string()); }
-pub const DRIVER_MODES: [&str; 4] = ["Auto", "System", "Turnip", "Imported"];
+pub const DRIVER_MODES: [&str; 5] = ["Auto", "System", "Turnip", "Imported", "PanVK"];
+
+/// Whether this build carries the loader and the named bundled Vulkan driver.
+pub fn bundled_driver(lib: &str) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let Some(dir) = crate::android::native_dir() else { return false };
+        let p = std::path::Path::new(&dir);
+        p.join("libidroid_vulkan.so").exists() && p.join(lib).exists()
+    }
+    #[cfg(not(target_os = "android"))]
+    { let _ = lib; false }
+}
+pub fn panvk_available() -> bool { bundled_driver("libvulkan_panfrost.so") }
+/// ARM Mali's kbase kernel interface, the node PanVK loads against.
+fn mali_kbase() -> bool { std::path::Path::new("/dev/mali0").exists() || std::path::Path::new("/dev/mali").exists() }
+/// The driver modes offered in Settings, in the order its row cycles them.
+fn driver_modes() -> Vec<u8> {
+    let mut modes = vec![0, 1, 2];
+    if panvk_available() { modes.push(4); }
+    if driver().is_some() { modes.push(3); }
+    modes
+}
+fn next_in(modes: &[u8], m: u8) -> u8 {
+    match modes.iter().position(|&x| x == m) {
+        Some(i) => modes[(i + 1) % modes.len()],
+        None => modes.first().copied().unwrap_or(0),
+    }
+}
+pub fn next_driver_mode(m: u8) -> u8 { next_in(&driver_modes(), m) }
 
 /// The phone driver imported in Settings (data/driver, Turnip and others): (name, library).
 pub fn driver() -> Option<(String, String)> {
@@ -610,33 +734,54 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         b.hash(&mut h);
+        // The shaders are the library's work: a new one makes them anew.
+        std::fs::read(exe.with_file_name("libreims_vgpu.so")).unwrap_or_default().hash(&mut h);
         format!("{:016x}-{}", h.finish(), b.len())
     }).unwrap_or_default();
     let log = std::fs::File::options().create(true).append(true).open(crate::data_dir().join("gpu-host.log")).ok()?;
     // Tried in turn until one takes a device (as iDroid does), the mode's choice first: the
     // imported driver, the phone's own, the bundled Turnip, then the phone's through the Vulkan
-    // 1.3 adapter (1.1 and 1.2 drivers, older Mali).
+    // 1.3 adapter (1.1 and 1.2 drivers, older Mali), and Mesa's PanVK for ARM Mali on kbase.
+    // PanVK is tried in Auto only where kbase exists; its small-floor attempt leaves out what
+    // old Mali drivers lack (1024-thread workgroups, shaderOutputLayer).
     let loader = exe.with_file_name("libidroid_vulkan.so").exists();
     let libs = exe.parent()?.to_path_buf();
-    let imported = driver().filter(|_| loader).map(|(n, lib)| (format!("driver {n}"), Some((crate::data_dir().join("driver"), lib)), false));
-    let turnip = (loader && libs.join("libvulkan_freedreno.so").exists())
-        .then(|| ("Turnip".to_string(), Some((libs.clone(), "libvulkan_freedreno.so".to_string())), false));
-    let system = Some(("the phone's driver".to_string(), None, false));
-    let adapter = loader.then(|| ("the phone's driver, Vulkan 1.3 adapter".to_string(), None, true));
     let mode = driver_mode();
+    let imported = driver().filter(|_| loader).map(|(n, lib)| (format!("driver {n}"), Some((crate::data_dir().join("driver"), lib)), false, false));
+    let turnip = (loader && libs.join("libvulkan_freedreno.so").exists())
+        .then(|| ("Turnip".to_string(), Some((libs.clone(), "libvulkan_freedreno.so".to_string())), false, false));
+    let system = Some(("the phone's driver".to_string(), None, false, false));
+    let adapter = loader.then(|| ("the phone's driver, Vulkan 1.3 adapter".to_string(), None, true, false));
+    let panvk = (loader && libs.join("libvulkan_panfrost.so").exists() && (mali_kbase() || mode == 4))
+        .then(|| ("PanVK".to_string(), Some((libs.clone(), "libvulkan_panfrost.so".to_string())), false, false));
+    let panvk_small = panvk.as_ref().map(|_| (SMALL.to_string(), Some((libs.clone(), "libvulkan_panfrost.so".to_string())), false, true));
     if mode == 2 && turnip.is_none() { line("Turnip is not in this build: the phone's driver is used"); }
     if mode == 3 && imported.is_none() { line("no imported driver: the phone's driver is used"); }
-    let tries: Vec<(String, Option<(std::path::PathBuf, String)>, bool)> = match mode {
-        1 => [system, adapter, turnip, imported],
-        2 => [turnip, system, adapter, imported],
-        _ => [imported, system, turnip, adapter],
+    if mode == 4 && panvk.is_none() { line("PanVK is not in this build: the phone's driver is used"); }
+    let tries: Vec<(String, Option<(std::path::PathBuf, String)>, bool, bool)> = match mode {
+        1 => [system, adapter, turnip, imported, panvk, panvk_small],
+        2 => [turnip, system, adapter, imported, panvk, panvk_small],
+        4 => [panvk, panvk_small, system, adapter, turnip, imported],
+        _ => [imported, system, turnip, adapter, panvk, panvk_small],
     }.into_iter().flatten().collect();
-    for (what, lib, adapt) in tries {
+    for (what, lib, adapt, small) in tries {
         line(&format!("GPU host with {what}"));
         let from = std::fs::metadata(crate::data_dir().join("gpu-host.log")).map_or(0, |m| m.len()) as usize;
         let mut cmd = std::process::Command::new(&exe);
-        cmd.args(["-v", "--mode", screen().split('@').next().unwrap()]);
+        cmd.args(["-v", "--no-pool", "--mode", screen().split('@').next().unwrap()]);
+        let panvk_lib = lib.as_ref().is_some_and(|(_, l)| l == "libvulkan_panfrost.so");
         if let Some((dir, lib)) = &lib { cmd.arg("--driver").arg(dir).env("IDROID_VULKAN_DRIVER_NAME", lib); }
+        if panvk_lib {
+            cmd.args(["--env", "IDROID_VULKAN_DRIVER_NAME=libvulkan_panfrost.so",
+                "--env", "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1", "--env", "MESA_VK_ENABLE_SUBMIT_THREAD=1"]);
+            if small { cmd.args(["--env", "M2V_SMALL_FLOOR=1"]); }
+        }
+        let turnip_lib = lib.as_ref().is_some_and(|(_, l)| l == "libvulkan_freedreno.so") || what.contains("Turnip");
+        if turnip_lib {
+            let env = turnip_env(GPU_NAME.get().map_or("", |n| n));
+            line(&format!("Turnip with {env}"));
+            cmd.args(["--env", env]);
+        }
         if adapt { cmd.arg("--adapt"); }
         // The display link (display.rs): the host draws iOS's frames into buffers the app shows,
         // straight from the GPU. Direct to the app, its parent; the relay is never run.
@@ -656,7 +801,7 @@ fn start_gpu(androk: &std::path::Path) -> Option<String> {
             if let Ok(Some(s)) = child.try_wait() { line(&format!("GPU host ended: {s} (see gpu-host.log)")); break; }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        if up { line("GPU host is up"); *DRIVER.lock().unwrap() = short_name(&what); *GPU.lock().unwrap() = Some(child); return Some(sock.to_string_lossy().into()); }
+        if up { line("GPU host is up"); *DRIVER.lock().unwrap() = if cpu_chosen() { String::new() } else { short_name(&what) }; *GPU.lock().unwrap() = Some(child); return Some(sock.to_string_lossy().into()); }
         if child.try_wait().ok().flatten().is_none() { line("GPU host took no device in 20 s"); let _ = child.kill(); let _ = child.wait(); }
     }
     None
@@ -842,6 +987,19 @@ fn network_words(s: &str) -> Option<Vec<u32>> {
 
 /// Frames of iOS that reached the screen, and what draws them, for the line of the "Frame rate" switch.
 pub static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// FRAMES when this iOS started, and when the first after that came.
+static BEFORE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FIRST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Whether iOS has its own screen up. Its first pictures are black with a small logo, a dozen of them, and stay for minutes at
+/// a phone's first start: testers took that for a crash. The Lock Screen moves and is past `few` at once.
+pub fn has_picture() -> bool {
+    let n = FRAMES.load(Relaxed).wrapping_sub(BEFORE.load(Relaxed));
+    let mut first = FIRST.lock().unwrap();
+    if n == 0 { *first = None; return false; }
+    // shortcut: counts pictures, does not look at them; ask the GPU host for their brightness when an iOS stands still at fewer.
+    past(n, first.get_or_insert_with(std::time::Instant::now).elapsed().as_secs())
+}
+fn past(pictures: u32, secs: u64) -> bool { pictures >= 24 || secs >= 240 }
 static DRIVER: Mutex<String> = Mutex::new(String::new());
 /// Whether iOS's screen is in front (not one of the app's own pages).
 pub static IN_FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -935,6 +1093,10 @@ fn watch(path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
+    /// A Mali-G720 stood at 12 black pictures while iOS went on starting.
+    #[test]
+    fn the_boot_logo_is_no_screen() { use super::past; assert!(!past(12, 90) && past(24, 1) && past(12, 240)); }
+
     #[test]
     fn a_program_that_left_its_group_ends_too() {
         let dir = std::env::temp_dir().join(format!("androi-left-{}", std::process::id()));
@@ -979,8 +1141,12 @@ mod tests {
         assert_eq!((w.len(), &w[..5], w[9], w[10]), (18, &[u32::from_le_bytes(*b"IDNT"), 5, 1, u32::from_le_bytes([10, 20, 30, 40]), 29][..], 14, u32::from_le_bytes(*b"by.U")));
         assert_eq!(super::network_words("0 0 0.0.0.0/0 0.0.0.0 0 0 0 ").unwrap()[1], 0);
         assert_eq!(super::network_words(""), None);
+        assert_eq!((super::fastest("Adreno (TM) 710", true), super::fastest("Adreno (TM) 710", false), super::fastest("Adreno (TM) 825", true)), (60, 120, 120));
+        assert_eq!((super::turnip_env("Adreno (TM) 710"), super::turnip_env("Adreno (TM) 825"), super::turnip_env("")), ("TU_DEBUG=sysmem,noubwc", "TU_DEBUG=noubwc", "TU_DEBUG=noubwc"));
         assert_eq!((super::meter_line(60, 1004, "Turnip"), super::meter_line(0, 1000, "")), ("60 FPS · Turnip".into(), "Still · CPU".into()));
         assert_eq!((super::short_name("the phone's driver, Vulkan 1.3 adapter"), super::short_name("driver Turnip v26")), ("System".into(), "Turnip v26".into()));
+        assert_eq!(super::short_name("PanVK"), "PanVK".to_string());
+        assert_eq!((super::next_in(&[0, 1, 2, 4, 3], 2), super::next_in(&[0, 1, 2, 4, 3], 4), super::next_in(&[0, 1], 9)), (4, 3, 0));
     }
 
     #[test]
@@ -1030,10 +1196,12 @@ mod tests {
 
     #[test]
     fn another_screen_drops_what_ios_kept_of_the_last() {
-        assert_eq!((super::fit(1, 0, (0, 0)), super::fit(1, 0, (1600, 2560))), ((414, 896, 2), (414, 896, 2))); // the XR's own
-        assert_eq!((super::fit(1, 0, (1080, 2400)), super::fit(2, 0, (1080, 2400)), super::fit(2, 0, (1220, 2712))), ((414, 920, 2), (360, 800, 3), (390, 866, 3)));
-        assert_eq!((super::fit(0, 320, (1080, 2400)), super::fit(1, 7, (720, 1600))), ((320, 712, 2), (360, 800, 2)));
-        assert_eq!(super::fit(3, 0, (1080, 2400)), (414, 920, 1));
+        assert_eq!((super::fit(1, 0, (0, 0), 0), super::fit(1, 0, (1600, 2560), 0)), ((414, 896, 2), (414, 896, 2))); // the XR's own
+        assert_eq!((super::fit(1, 0, (1080, 2400), 0), super::fit(2, 0, (1080, 2400), 0), super::fit(2, 0, (1220, 2712), 0)), ((414, 920, 2), (360, 800, 3), (390, 866, 3)));
+        assert_eq!((super::fit(0, 320, (1080, 2400), 0), super::fit(1, 7, (720, 1600), 0)), ((320, 712, 2), (360, 800, 2)));
+        assert_eq!(super::fit(3, 0, (1080, 2400), 0), (414, 920, 1));
+        assert_eq!((super::gap(2400, 0), super::gap(2400, 72), super::gap(320, 72), super::gap(0, 72)), (66, 72, 20, 0));
+        assert_eq!((super::fit(2, 0, (1080, 2400), 72), super::fit(1, 0, (1440, 3120), 87)), ((360, 780, 3), (414, 896, 2))); // the S25 Ultra keeps an iPhone's shape
         assert_eq!([(3, true), (3, false), (4, false), (2, false), (9, true)].map(|(q, i)| super::offered(q, i)), [3, 1, 0, 2, 1]);
         let root = std::env::temp_dir().join(format!("androi-screen-{}", std::process::id()));
         let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist");
@@ -1050,6 +1218,20 @@ mod tests {
         std::fs::write(&kept, "").unwrap();
         super::screen_changed(&root, "786x1704@2 island", false).unwrap();
         assert!(kept.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn kept_icons_go_once() {
+        let root = std::env::temp_dir().join(format!("androi-icons-{}", std::process::id()));
+        let kept = root.join("private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache");
+        super::icons(&root).unwrap(); // an iOS that has drawn none
+        std::fs::remove_dir_all(&root).unwrap();
+        for left in [false, true] {
+            std::fs::create_dir_all(kept.join("3C3B")).unwrap();
+            super::icons(&root).unwrap();
+            assert_eq!(kept.exists(), left);
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

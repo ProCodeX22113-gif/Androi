@@ -213,11 +213,11 @@ fn problem(f: &[u8]) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::io::Write;
 
     /// A stored ZIP of these files.
-    fn zipped(files: &[(&str, &[u8])]) -> std::fs::File {
+    pub fn zipped(files: &[(&str, &[u8])]) -> std::fs::File {
         let (mut z, mut dir) = (Vec::new(), Vec::new());
         for (n, b) in files {
             let mut crc = flate2::Crc::new();

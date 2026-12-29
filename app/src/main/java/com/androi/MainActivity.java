@@ -95,6 +95,14 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> { android.app.Activity a = top(); a.setShowWhenLocked(over); a.getWindow().setFlags(how.startsWith("on") ? stay : 0, stay); });
     }
 
+    /** The height of Android's own swipe up at the bottom, in pixels: 16 to 32 dp, whatever a maker says. Null while not known. */
+    public String gestureBar() {
+        WindowInsets i = Build.VERSION.SDK_INT >= 30 ? getWindow().getDecorView().getRootWindowInsets() : null;
+        if (i == null) return null;
+        float dp = getResources().getDisplayMetrics().density;
+        return "" + Math.round(Math.max(16 * dp, Math.min(32 * dp, i.getInsetsIgnoringVisibility(WindowInsets.Type.mandatorySystemGestures()).bottom)));
+    }
+
     /** Not null while the screen is off. */
     public String screenOff() { return getSystemService(android.os.PowerManager.class).isInteractive() ? null : ""; }
 
@@ -513,6 +521,83 @@ public class MainActivity extends NativeActivity {
         } catch (Exception e) {
             return String.valueOf(e);
         }
+    }
+
+    /** The first frame of the picture at the first line's address, as a PNG in the second line's file, of the size that follows. */
+    public String preview(String all) {
+        String[] p = all.split("\n");
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(p[0]).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(30000);
+            android.graphics.Bitmap b;
+            // Of a GIF only the first frame is read, not its megabytes.
+            try (java.io.InputStream in = new java.io.BufferedInputStream(c.getInputStream())) {
+                b = android.graphics.BitmapFactory.decodeStream(in);
+            } finally {
+                c.disconnect();
+            }
+            if (b == null) return "no picture";
+            int w = Integer.parseInt(p[2]), h = Integer.parseInt(p[3]);
+            // Fills the size, from the middle.
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            float k = Math.max((float) w / b.getWidth(), (float) h / b.getHeight());
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(k, k);
+            m.postTranslate((w - b.getWidth() * k) / 2, (h - b.getHeight() * k) / 2);
+            new android.graphics.Canvas(out).drawBitmap(b, m, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            java.io.File part = new java.io.File(p[1] + ".part");
+            try (java.io.OutputStream o = new java.io.FileOutputStream(part)) {
+                out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            }
+            return part.renameTo(new java.io.File(p[1])) ? "" : "not kept";
+        } catch (Exception | OutOfMemoryError e) {
+            return String.valueOf(e);
+        }
+    }
+
+    /** Runs the statements that follow the database's path, one a line: all or none. */
+    public String sqlite(String all) {
+        String[] p = all.split("\n");
+        // A database that Android calls damaged stays as it is: its own way is to delete it. It is iOS's, and in WAL mode.
+        try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(p[0], null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE | android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS
+                | android.database.sqlite.SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING, broken -> { })) {
+            db.beginTransaction();
+            try {
+                for (int i = 1; i < p.length; i++) db.execSQL(p[i]);
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            return "";
+        } catch (Exception e) {
+            return String.valueOf(e);
+        }
+    }
+
+    private volatile String words;
+    /** Asks for the words to look for: the title, then those of last time. */
+    public void search(String titleAndNow) {
+        String[] p = titleAndNow.split("\n", 2);
+        runOnUiThread(() -> {
+            android.widget.EditText t = new android.widget.EditText(this);
+            t.setSingleLine();
+            t.setText(p[1]);
+            t.setSelection(p[1].length());
+            t.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(p[0]).setView(t)
+                .setPositiveButton(android.R.string.ok, (x, y) -> words = t.getText().toString()).setNegativeButton(android.R.string.cancel, null).create();
+            t.setOnEditorActionListener((v, id, e) -> { words = t.getText().toString(); d.dismiss(); return true; });
+            d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            d.show();
+            t.requestFocus();
+        });
+    }
+    public String searched() {
+        String w = words;
+        words = null;
+        return w;
     }
 
     /** Where Android unpacked the app's native files: androk is there as libandrok.so. */

@@ -6,7 +6,7 @@
 
 use super::{commpage, log, thread};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI32, Ordering::{Acquire, Release}};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::{Acquire, Release}};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -101,6 +101,8 @@ struct State {
     /// descriptor is readable now: while an event of theirs is ready (`tell`).
     nested: HashMap<i64, bool>,
     nester: bool,
+    /// How often a knote of a descriptor came or a descriptor closed: a number in the poller's set may mean another file since.
+    files: u64,
 }
 
 /// The descriptor of a new kqueue.
@@ -203,15 +205,63 @@ fn reserved(ident: u64) -> bool {
 pub fn wake() { crate::ipc::raise_me() }
 
 /// eventfds of the waits that poll descriptors too: the bridge writes them when the event word moves.
-static BRIDGED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// With each the event word it saw.
+static BRIDGED: Mutex<Vec<(i32, u32)>> = Mutex::new(Vec::new());
+static BRIDGE_WANTED: std::sync::Condvar = std::sync::Condvar::new();
 static SPARE: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 fn bridge() {
     super::thread::helper();
     let w = crate::ipc::events();
     loop {
-        let seen = w.load(Acquire);
-        for fd in BRIDGED.lock().unwrap().iter() { unsafe { libc::eventfd_write(*fd, 1) }; }
-        crate::shm::wait(w, seen, None);
+        // With no such wait it sleeps here: each move of the word woke it, 500 times a second in SpringBoard.
+        let waits = BRIDGE_WANTED.wait_while(BRIDGED.lock().unwrap(), |b| b.is_empty()).unwrap();
+        let now = w.load(Acquire);
+        for (fd, _) in waits.iter().filter(|(_, seen)| *seen != now) { unsafe { libc::eventfd_write(*fd, 1) }; }
+        drop(waits);
+        crate::shm::wait(w, now, None);
+    }
+}
+/// An eventfd out of the way of the guest's own numbers.
+fn high_eventfd() -> i32 {
+    unsafe {
+        let fd = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
+        let up = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 4096);
+        if up >= 0 { libc::close(fd); up } else { fd }
+    }
+}
+
+/// The poller's descriptors, which a thread of their own waits for: the poller sleeps on the event word alone. When it waited for both,
+/// each message went through the bridge and two polls of all descriptors before a thread got it: about 1,000 more
+/// waits for a CPU a second in SpringBoard and backboardd on the Poco F7 with iOS 27.
+struct Fds { kick: i32, set: Mutex<(Vec<libc::pollfd>, bool)>, fired: AtomicBool, gone: AtomicBool }
+impl Fds {
+    fn new() -> std::sync::Arc<Fds> {
+        let f = std::sync::Arc::new(Fds { kick: high_eventfd(), set: Mutex::default(), fired: AtomicBool::new(false), gone: AtomicBool::new(false) });
+        let own = f.clone();
+        if std::thread::Builder::new().stack_size(128 << 10).spawn(move || own.run()).is_err() { f.gone.store(true, Release); }
+        f
+    }
+    /// From now on it waits for these. False: the guest closed `kick` (closing every descriptor it finds).
+    fn arm(&self, set: Vec<libc::pollfd>) -> bool {
+        *self.set.lock().unwrap() = (set, true);
+        !self.gone.load(Acquire) && unsafe { libc::eventfd_write(self.kick, 1) } == 0
+    }
+    /// Tells of a set once: what is ready stays so until a thread has read it.
+    fn run(&self) {
+        super::thread::helper();
+        loop {
+            unsafe { libc::eventfd_read(self.kick, &mut 0) };
+            let mut fds = vec![libc::pollfd { fd: self.kick, events: libc::POLLIN, revents: 0 }];
+            { let s = self.set.lock().unwrap(); if s.1 { fds.extend_from_slice(&s.0); } }
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, longest(u32::MAX).as_millis() as _) };
+            if n > 0 && fds[0].revents & libc::POLLNVAL != 0 { self.gone.store(true, Release); }
+            if self.gone.load(Acquire) { return wake(); }
+            if n > 0 && fds[1..].iter().any(|p| p.revents != 0) {
+                self.set.lock().unwrap().1 = false; // a set given meanwhile too: the poller gives it again after `fired`
+                self.fired.store(true, Release);
+                wake();
+            }
+        }
     }
 }
 
@@ -251,20 +301,17 @@ fn sleep(seen: u32, (mut fds, most): Wait) {
     if fds.is_empty() { crate::shm::wait(w, seen, Some(most)); return; }
     static BRIDGE: std::sync::Once = std::sync::Once::new();
     BRIDGE.call_once(|| { std::thread::spawn(bridge); });
-    let me = SPARE.lock().unwrap().pop().unwrap_or_else(|| unsafe {
-        // Out of the way of the guest's own numbers.
-        let fd = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
-        let up = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 4096);
-        if up >= 0 { libc::close(fd); up } else { fd }
-    });
+    let spare = SPARE.lock().unwrap().pop();
+    let me = spare.unwrap_or_else(high_eventfd);
     unsafe { libc::eventfd_read(me, &mut 0) };
-    BRIDGED.lock().unwrap().push(me);
+    BRIDGED.lock().unwrap().push((me, seen));
+    BRIDGE_WANTED.notify_one();
     fds.push(libc::pollfd { fd: me, events: libc::POLLIN, revents: 0 });
     if w.load(Acquire) == seen {
         let ts = libc::timespec { tv_sec: most.as_secs() as _, tv_nsec: most.subsec_nanos() as _ };
         unsafe { libc::ppoll(fds.as_mut_ptr(), fds.len() as _, &ts, std::ptr::null()) };
     }
-    BRIDGED.lock().unwrap().retain(|f| *f != me);
+    BRIDGED.lock().unwrap().retain(|f| f.0 != me);
     // The guest closed it (closing every descriptor it finds): the next wait makes another.
     if fds.last().is_some_and(|p| p.revents & libc::POLLNVAL == 0) { SPARE.lock().unwrap().push(me); }
 }
@@ -499,6 +546,7 @@ pub fn closed(fd: i32) {
     if let Some(s) = state().as_mut() { drop_fd(s, fd); }
 }
 fn drop_fd(s: &mut State, fd: i32) {
+    s.files += 1;
     // Of a closed kqueue nothing stays, or the next one of its number would have its events.
     if fd >= 0 { s.kqs.remove(&(fd as i64)); s.nested.remove(&(fd as i64)); }
     for list in s.kqs.values_mut() { list.retain(|k| !(matches!(k.ev.filter, READ | WRITE | SOCK | VNODE) && k.ev.ident == fd as u64)); }
@@ -603,6 +651,7 @@ fn change(s: &mut State, kq: i64, e: Ev) -> i32 {
         return crate::darwin::EBADF;
     }
     if e.filter == READ && e.flags & EV_ADD != 0 && e.ident as i64 != kq { nest(s, e.ident as i64); }
+    if e.flags & EV_ADD != 0 && matches!(e.filter, READ | WRITE | SOCK | PROC) { s.files += 1; }
     let file = if e.filter == VNODE && e.flags & EV_ADD != 0 { watch(s, e.ident as i32, e.fflags) } else { None };
     let list = s.kqs.entry(kq).or_default();
     let same = |k: &Knote| k.ev.ident == e.ident && k.ev.filter == e.filter && (e.flags & EV_UDATA_SPECIFIC == 0 || k.ev.udata == e.udata);
@@ -961,8 +1010,8 @@ fn free(s: &State) -> Vec<i64> {
     kqs
 }
 /// Those of them with something ready. A workloop that waits for nothing any more is forgotten until it is named again:
-/// each wake looks at all of them, and libdispatch makes a new one for every connection.
-fn look(s: &mut State) -> Vec<i64> {
+/// each wake looks at all of them, and libdispatch makes a new one for every connection. `fds`: their descriptors are asked too.
+fn look(s: &mut State, fds: bool) -> Vec<i64> {
     let (kqs, serving, owners) = (&mut s.kqs, &s.serving, &s.owners);
     s.loops.retain(|kq| {
         let used = serving.contains_key(kq) || owners.contains_key(kq) || kqs.get(kq).is_some_and(|l| !l.is_empty());
@@ -970,7 +1019,7 @@ fn look(s: &mut State) -> Vec<i64> {
         used
     });
     let mut kqs = free(s);
-    refresh(s, &kqs[..kqs.iter().position(|k| *k == MGR).unwrap_or(kqs.len())]);
+    if fds { refresh(s, &kqs[..kqs.iter().position(|k| *k == MGR).unwrap_or(kqs.len())]); }
     let now = Instant::now();
     kqs.retain(|&kq| {
         let lane = match kq { MGR => Some(true), -1 => Some(false), _ => None };
@@ -984,11 +1033,16 @@ fn look(s: &mut State) -> Vec<i64> {
 fn poller() {
     super::thread::helper();
     let (mut quiet, mut untold) = (0, false);
+    let mut fds: Option<std::sync::Arc<Fds>> = None; // most programs' queues have no descriptor
+    // The set given to `fds` and State::files then; whether to ask the descriptors: they told, or nothing did for long.
+    let (mut set, mut files, mut ask) = (Vec::new(), 0, true);
     loop {
         let seen = crate::ipc::events().load(Acquire);
+        let told = fds.as_ref().is_some_and(|f| f.fired.swap(false, Acquire));
         let mut g = state();
         let s = g.as_mut().unwrap();
-        let kqs = look(s);
+        let kqs = look(s, ask || told);
+        if told { set.clear(); files = u64::MAX; } // it waits for none until it is given them again
         // Every queue with something ready gets its turn: one whose events vanish before they are
         // collected must not keep the others (the workqueue's among them) waiting.
         let mut started = false;
@@ -1029,11 +1083,19 @@ fn poller() {
             (quiet, untold) = (0, false);
             continue;
         }
-        let wait = wait_on(free(s).iter().filter(|k| **k != MGR).filter_map(|k| s.kqs.get(k)), s.serving.contains_key(&MGR), quiet);
+        let (want, most) = wait_on(free(s).iter().filter(|k| **k != MGR).filter_map(|k| s.kqs.get(k)), s.serving.contains_key(&MGR), quiet);
+        let now: Vec<(i32, i16)> = want.iter().map(|p| (p.fd, p.events)).collect();
+        let new = now != set || files != s.files;
+        (set, files) = (now, s.files);
         drop(g);
-        let (most, whole) = (wait.1, Instant::now());
-        sleep(seen, wait);
+        if (new && (fds.is_some() || !want.is_empty()) || fds.as_ref().is_some_and(|f| f.gone.load(Acquire))) && !fds.as_ref().is_some_and(|f| f.arm(want.clone())) {
+            if let Some(f) = &fds { f.gone.store(true, Release); } // its thread ends when it looks up next
+            fds.insert(Fds::new()).arm(want);
+        }
+        let whole = Instant::now();
+        crate::shm::wait(crate::ipc::events(), seen, Some(most));
         let same = crate::ipc::events().load(Acquire) == seen;
+        ask = same;
         untold = same && most == longest(quiet) && whole.elapsed() >= most;
         quiet = if same { quiet + 1 } else { 0 };
     }
@@ -1135,6 +1197,32 @@ mod proc_tests {
         let quiet = unsafe { libc::eventfd(0, 0) };
         sleep(seen, (vec![libc::pollfd { fd: quiet, events: libc::POLLIN, revents: 0 }], Duration::from_secs(5)));
         assert!(t.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_pollers_descriptors_tell_once_for_each_set() {
+        use super::*;
+        let _serial = crate::ipc::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        crate::ipc::init(None);
+        let told = |f: &Fds, ms: u64| { let t = Instant::now(); while t.elapsed() < Duration::from_millis(ms) { if f.fired.swap(false, Acquire) { return true; } std::thread::sleep(Duration::from_millis(1)); } false };
+        let (f, data) = (Fds::new(), unsafe { libc::eventfd(0, libc::EFD_NONBLOCK) });
+        let set = || vec![libc::pollfd { fd: data, events: libc::POLLIN, revents: 0 }];
+        assert!(f.arm(set()));
+        assert!(!told(&f, 50));
+        let seen = crate::ipc::events().load(Acquire);
+        unsafe { libc::eventfd_write(data, 1) };
+        assert!(told(&f, 1000));
+        assert_ne!(crate::ipc::events().load(Acquire), seen);
+        assert!(!told(&f, 50)); // ready still, and told
+        assert!(f.arm(set()));
+        assert!(told(&f, 1000));
+        unsafe { libc::eventfd_read(data, &mut 0) };
+        assert!(f.arm(set()));
+        assert!(!told(&f, 50));
+        // The guest closed its descriptor: it says so at the next set.
+        unsafe { libc::close(f.kick) };
+        assert!(!f.arm(set()));
+        f.gone.store(true, Release);
     }
 }
 
@@ -1501,7 +1589,7 @@ mod machport_tests {
         change(&mut s, 0x1000, Ev { ident: 1, filter: USER, flags: EV_ADD | EV_ENABLE, fflags: 0x0100_0000, ..Ev::default() });
         s.serving.insert(0x2000, 0);
         s.owners.insert(0x3000, 7);
-        assert_eq!(look(&mut s), [0x1000]);
+        assert_eq!(look(&mut s, true), [0x1000]);
         assert!(s.loops == [0x1000, 0x2000, 0x3000].into() && !s.kqs.contains_key(&0x4000));
     }
 
@@ -1545,7 +1633,7 @@ mod machport_tests {
             if q % 30 == 0 { change(&mut s, kq, Ev { ident: std::process::id() as u64, filter: PROC, flags: EV_ADD | EV_ENABLE, fflags: NOTE_EXIT, ..Ev::default() }); }
         }
         let t = Instant::now();
-        for _ in 0..200 { std::hint::black_box(look(&mut s)); }
+        for _ in 0..200 { std::hint::black_box(look(&mut s, true)); }
         println!("a look {:?}", t.elapsed() / 200);
         let kqs: Vec<i64> = s.loops.iter().copied().collect();
         let t = Instant::now();

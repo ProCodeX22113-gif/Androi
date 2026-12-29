@@ -272,3 +272,146 @@ launchd grew all the time (`wait_for_a_job`). `jetsam.rs` ends idle programs whe
 
 **Status bar**: UIKit and SystemStatusUI (SpringBoard's copy) know the widths of iPhones only and drew a red band for others;
 `cache.rs::CODE` gives them the iPhone 13's.
+
+## Dec 26: fixes from 0.3 testers
+
+- **Import IPSW by size, not by the file's name** (`rust/src/firmware.rs::matching`): files renamed by the phone or
+  download manager (e.g. `iPhone118_18.7.2_22H124_Restore.ipsw`) were refused although their exact byte size was one of
+  `ALL`. Exact size alone now identifies the firmware; the name only separates two firmwares if their sizes ever match.
+  Unpacking still checks every member. Unit test covers the renamed files and a wrong size.
+- **PanVK for ARM Mali on kbase** (`rust/src/ios.rs`, `rust/src/ui.rs`, `androgpu/reims/scripts/build-gpu.sh`):
+  Helio G100 / Mali-G57 phones whose vendor Vulkan is below metal2vulkan's floor reported "GPU not available". Settings'
+  Driver row now offers PanVK when the APK carries `libvulkan_panfrost.so`; Auto tries it on `/dev/mali0` or `/dev/mali`
+  after system/Turnip/adapter, first full then with `M2V_SMALL_FLOOR=1`; explicit PanVK tries it first. Its GPU host
+  args are `IDROID_VULKAN_DRIVER_NAME=libvulkan_panfrost.so`, `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1`,
+  `MESA_VK_ENABLE_SUBMIT_THREAD=1`. `build-gpu.sh driver` now clones `panvk` itself and (under CI) installs the LLVM /
+  SPIR-V tools the workflow does not, because `.github/workflows/build.yml` cannot be edited from the phone (token lacks
+  workflow scope). CI's ubuntu-latest runner now ships LLVM 22, which Meson picks over any symlinked llvm-config-20 and
+  then refuses `libllvmspirvlib-20-dev` (`need LLVMSPIRVLib >= 22.1, found 20.1.0.0`); the script therefore installs the
+  clang/LLVM/libclc/LLVMSPIRVLib packages matching the runner's llvm-config major (22 today). On resolute, `spirv-tools`
+  no longer ships `SPIRV-Tools.pc`, so meson's PanVK stage failed; `build_panvk` now also installs `spirv-tools-dev`
+  when apt has it (older releases keep only `spirv-tools`). Not tested on a Mali phone yet; CI must build
+  `libvulkan_panfrost.so`.
+- **Roadmap**: iPadOS on tablets and the iOS 27 microphone/video issues are 0.5, not 0.4 (`docs/roadmap.md`, `README.md`,
+  `docs/faq.md`, `RELEASE.md`).
+- **Exynos 990 (Galaxy S20/S20+/Note20): keep iOS off the Mongoose-M5 cores** (`rust/src/device.rs::mongoose_m5`,
+  `rust/src/ios.rs::boot`): iDroid's tiann/iDroid#1961 found CPU 6-7 (MIDR implementer 0x53, part 0x004) fault the
+  guest (`signal 11` / SIGILL; exit 132) and panic the stock kernel. iDroid wraps its native helpers with
+  `taskset 3f`; Androi cannot exec taskset around libandrok.so, so `boot` sets a `pre_exec` `sched_setaffinity` mask
+  0-5 on the androk child when `/proc/cpuinfo` has an M5 (everything it spawns inherits it) and logs
+  "keeping iOS off the Mongoose-M5 cores". Unit test covers Exynos 990, Snapdragon, M4 and split blocks. Not tested
+  on an Exynos 990 phone yet.
+- Samsung S20+ black screen may be the Exynos 990 M5 fault above (needs a user to test).
+
+## Dec 28: older CPUs, ended starts, the black window
+
+Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Dimensity 7020 and 8400-class Mali-G720.
+
+- **Exit code 132 with iOS 27, and Safari that loads forever on iOS 18** were not pointer authentication: they are
+  instructions these CPUs lack. iOS 27's code for the A20 has LDAPUR and STLUR (FEAT_LRCPC2, ARMv8.4) everywhere; JavaScriptCore
+  uses FJCVTZS (FEAT_JSCVT) and signs the code it makes at run time. All of the owner's phones have them, so it never showed.
+  - `rewrite.rs`: `unscaled_word` and `unscaled_long` write LDAR and STLR instead, one for one or through a room. Only on CPUs
+    without LRCPC2 (`no_unscaled`). An iOS 27 that 0.3 prepared gets this pass at its next start (marker `.androk-prepared-old`).
+  - `isa.rs`: what is left is done in the SIGILL handler (list from iDroid's `kernel/isa_compat.cpp`). The first of each kind
+    is in androk.log: "this CPU lacks 0x… : done in software". Tests compare each with the CPU's own in QEMU.
+  - `tools/newer_isa.py` counts what such CPUs cannot run in a prepared cache; the iOS 27 job runs it with `ANDROK_NOPAC=1`.
+- **Exit code 139 with iOS 18 (Helio G99)**: iOS was closed 8 s after its first start, while the shared cache was prepared; the
+  next start added the slide to its pointers again. `cache.rs::prepare` now changes a copy of each file, which takes the
+  file's place whole, with a journal (`.androk-journal`). A cache that 0.3 spoilt is found out (`BROKEN`) and marked, and the
+  app offers to prepare iOS again.
+  - The G99's cache was past that: 0.3's second start had finished and marked it done, so db46400 still ended with 139. A done
+    cache is now looked at once (`rebased_twice`, about 2 s, `.androk-prepared-checked`): pointers past the cache's end.
+    Preparing again removes the spoilt iOS before it writes the new one, as such a phone seldom has space for both.
+- **Pink behind the Dynamic Island's flashlight (Helio G99, PanVK, iOS 18)**: while the big flashlight is open, all that is drawn
+  behind it is pink; CI's lavapipe draws it right, so it is PanVK's path. Core Animation then uses its extended-range formats
+  (`CA_*EDR_HEADROOM=1` does not stop that; the XR's device tree has no headroom to clamp). `gpu/patches/metal2vulkan` is iDroid's
+  whole series at 4f4802b1 since then, with three more patches for those formats. On a
+  G99 it was then red instead. The pictures with more colours than sRGB are SwiftUI's own (RenderBox, `ColorMode::pixel_format`,
+  formats 550 to 555), which must be blended in the shader; `cache.rs` CODE now makes it take the older iPhones' formats.
+- **Raise the home bar** (Settings, issue #13; on by default under One UI): iOS's layer ends `ios::home_gap` pixels above the window's bottom,
+  as high as Android's mandatory gesture area (16 to 32 dp). Touches are stretched to match. iOS's size follows at its next start, but never
+  gets shorter than the XR's shape. Not seen on a phone yet.
+- **Parts of vibrant icons and labels gone (Helio G99, PanVK, iOS 18.7.2, build d0894db)**: Control Center's play button had only
+  dots at its edge, the Weather widget's text was dark, the Apple Account picture stood on a black square. `metal2vulkan` reads the
+  picture through `VK_EXT_shader_tile_image` there. PanVK gives the shader the attachment's format in a sysval, but wrote it only when
+  the input attachment map changed, not for a rendering with another format. `gpu/patches/panvk` writes it for each rendering.
+  Confirmed by the tester: no glitch left with build b8ab5bb.
+- **GPU calls cost weak phones 14 to 16 % of a CPU (G99, Snapdragon 695: `io_connect_method` in the health lines)**: each was a
+  `sendmsg` and a `recvmsg`. `androk/src/gpu_ring.rs` now uses the host's shared ring (iDroid's `gpu_shm_rpc.h`, version 1), and the
+  doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
+  4f4802b1 since then (before, the host was of 25 December and ten patches were missing). The Shared pool stays off (`--no-pool`):
+  androk maps no pool blocks yet. Not measured on a phone.
+- **Sileo on iOS 27.3**: opens in CI (run 52338393465, no crash). Apps of packages go into installd's containers (`shelve()` in
+  `rust/guest/lsrebuild.c`). launchd refused the packages' daemons with 147 until launchctl had `com.apple.private.xpc.launchd.system-job-bootstrap`,
+  which androk adds (`codesign.rs`, `LOADS_JOBS`). Not tried on a phone yet.
+- **Fixed, a deadlock of our own: iOS stood still for good** (iOS 27 run 52344157473, 1 of 2 runs of that commit). Since 1a1e597 all of a process's quick
+  calls to the GPU host take turns on one ring, and `Free` (0x102) and `Alloc` (0x101) were among them. The host answers a block's release only once the
+  frames that use it are done; backboardd's next frame waited for the display's signal, and `gpu::swap` waited behind the ring for its turn to give it.
+  Now only calls that never wait for the GPU use the ring (`is_quick` in `gpu.rs`). iDroid's `is_long_blocking_call` leaves `Free` on its ring too.
+  The G99's freeze was the other one, "froze after a few screen locks" below: build 186bd3d, 4 to 8 of 8 buffers "held", one more after each lock.
+  Seen on a phone too (Poco F7, iOS 18.7.2, build b55c7ae, which has the ring and not the fix): at 116 pictures a second backboardd's `RgfxSlabs`
+  thread was in `rgfxKextRelease` (0x102) and its frame in `rgfxRingDoorbell:`, for 7 s, until iOS was stopped; touches still came.
+  `gpu-host1.log` in ios27-logs is an old one from the cache, `gpu-host1.log.gz` is the run's.
+- **Weak GPUs, iOS 27.3** (Galaxy A36, Snapdragon 6 Gen 3, Adreno 710, 120 Hz chosen): 7.1 ms of GPU a picture, 10.9 for the slowest tenth, so
+  187 to 222 of 240 pictures were late, 20 to 55 a second. iOS 27 gets 60 Hz at most there (`fastest`). iDroid's patches of 28 December that let
+  drivers keep read-only shader data in the constant cache (measured by it on an Adreno 840 only) and its drawless resolve are in. The kept
+  shaders were made anew only with a new `gpu-host`; a new `libreims_vgpu.so` does it too now. None of it is measured on a phone yet.
+  The GPU was not what held it back (build b89bd30): it was over 60 % busy in one second of the whole log, a picture took 3 to 13 ms. iOS used 520
+  to 660 % of the 800 % CPU, and backboardd's threads waited 850 to 1150 ms a second for one. After that build came `unpin`, the call ring and the
+  60 Hz limit; Siri's unpacker and suggestions are kept to the slow cores too (`aside`).
+- **Seen in CI, not on a phone**: opening RetroArch ends gpu-host with signal 11 in code that lavapipe made (old and new host alike);
+  once, at a first start, assetsd ended after SQLite's "locking protocol" (two threads waited 10 s for a new database's WAL lock) and began again.
+- **Issue 14 (Poco X3 Pro, iOS 27.3 in 0.3, exit 139 at 0x1800c02d8)**: as the G99's spoilt cache above, or the ARMv8.4 instructions; 0.4 has fixes
+  for both, their logs could not be read from here. To be tried with 0.4.
+- **G99: backboardd's threads waited 157 to 322 ms of each second for a CPU, the GPU was 44 % busy**: its power service has no hint
+  sessions and its kernel refuses the scheduler floor, so `keep_to` keeps the screen's threads on the fast cores, and it has two. Linux
+  passes that on to each thread they start, so an app's workers were on those two as well. New threads get all cores back (`unpin`),
+  and where fewer than three cores are fast only the threads that draw are kept to them. Same for every phone without the floor
+  (Galaxy A36). Not measured on a phone.
+- **iOS's picture froze after a few screen locks (all phones with the display link)**: a layer that goes with its window never gives
+  its last picture back, so the GPU host was one of its eight buffers short after each lock ("held" in `gpu-host.log`).
+  `display.rs` gives back what is on the layer itself (`ON_LAYER`).
+- **Black after the Androi logo**: iOS was still starting; its window opened at its first picture, which is black with a small
+  logo and stays for minutes on a phone's first start, so testers closed it. `ios.rs::has_picture` keeps the boot screen until
+  iOS has shown 24 pictures (at most 4 minutes), with a line that says the first start takes a few minutes.
+- Builds 55d8ae7 and 24b200f cannot start iOS 27 ("code at 0x2a630b033 is not in its part"): its cache has a section of
+  instructions at an odd address, which the new `x1_part` refused. Fixed after them; nothing is spoilt by it.
+- **Exit code 134 on Android 12 and older (#12, Poco F2 Pro)**: no iOS ever started there. These give an app no `TMPDIR`, so
+  androk's self-test wrote to `/data/local/tmp` and panicked. `lib.rs` sets it to `files/tmp` before any thread starts.
+- **Android's gestures** (#9): iOS's window excludes its edges from the back gesture. Android does not let an app have the
+  home gesture at the bottom.
+- **First answer from a phone (Helio G99, Mali-G57 MC2, Android 16, build 55d8ae7)**: PanVK's small floor draws iOS 18.7.2 at 28 to
+  47 pictures a second (18 on the CPU before), wallpaper, Control Center and blurs are right, no program crashed, and `isa.rs`
+  did FJCVTZS and `retab` in JavaScriptCore's code, so Safari's crash is gone. iOS is told 60 Hz at most there (`ios.rs::rate`).
+- **Pixels (Tensor), read from the code only, no tester yet**: Tensor G1 and G2 lack LRCPC2, PAC and JSCVT, so they had the same
+  crashes as the phones above. Their Mali-G78 lacks `shaderOutputLayer`: Auto goes on to PanVK's small floor. iDroid runs on
+  the Pixel 9a's Mali-G715 and the Pixel 10 and 11 Pro's PowerVR with the phone's own driver, and Androi has its patches for them
+  up to Dec 24. All libraries in the APK are aligned for 16 KB pages.
+- Still open: Moto G54's missing wallpaper and icons (PowerVR BXM, drawn by the CPU).
+
+## iOS 27.3 is slow on the Poco F7 (log 28 December, build b3fe53d)
+
+- Not the GPU: 1.4 ms a buffer. 430 to 595 % CPU, half of it in Android's kernel, 40,000 context switches a second; 3 of 4 pictures late at 120 Hz.
+- 444 program starts in 206 s: widgets, poster extensions (PosterBoard makes snapshots of its gallery) and app intents. `lsrebuild` registered Sileo's app 34 s after the start with a rebuild of the app database, which makes iOS do all of it anew. That happens once after each change to `/var/jb`, not at each start.
+- Dearest calls: `kevent_id` (up to 160 us each), `mach_vm_copy` (2 to 10 ms each).
+- Second log (29 December, build e67212a): 55 pictures a second instead of 39. Two causes found in it:
+  - Each event went through three threads: `kevent.rs`'s bridge, the poller, the worker. The first two stood in line 500 times a second each in SpringBoard and in backboardd. The poller sleeps on the event word alone since then; its descriptors have a thread of their own (`Fds`).
+  - Widgets and poster extensions kept to the two slowest cores missed iOS's watchdogs (10 to 15 s: `ChronodWidgetExtensionWatchdog`, `scene-create watchdog transgression`, `Error during snapshotting`), were ended and began again, 17 times in three minutes. Background work has half of the cores now (`slower_half`), and wallpapers are not kept to them.
+- `dasd`, `duetexpertd`, `linkd`, `searchpartyd`, `triald` and `biomed` stay on the slowest cores since then. The iOS 27 test profiles the boot and the use (`perf-boot.txt`, `perf-use.txt`).
+
+## Safari is white with the CPU renderer (for 0.4.1)
+
+- With `ANDROI_GPU_ONLY` (`7d8a0a1`) the camera shows its picture, but a web page stays white (issue #18, the `ui-apps` test).
+- `com.apple.WebKit.GPU` makes its surfaces in 10 bit formats: `w30r` and `b3a8` (log lines `a surface:`), only one of them in BGRA. Probably Core Animation's CPU renderer cannot draw these; not proven.
+- To try: WebKit takes these formats for a screen with extended colours. With the CPU renderer, tell it that there is none.
+
+## Wallpapers (0.4)
+
+- iOS 27.3 keeps them in the same folder with the same database as iOS 18, and takes them the same way (iOS 27 test, 28 December: Lock Screen and Home Screen).
+- Settings > Wallpapers (`gallery.rs`, `Ui::wallpapers`): list and previews from github.com/SerStars/nugget-wallpapers (the site cowabun.ga), kept in `data_dir/wallpapers`. Only the first frame of a preview GIF is downloaded.
+- Apply (`tendies.rs`): the files go to PosterBoard's `configurations`, and `SELECTED` moves to them in its SQLite database through Android's own SQLite (`MainActivity.sqlite`). Only while iOS is stopped; otherwise at the next start (`gallery::settle`).
+- Test without a phone: a `ui-wallpaper` job with two boots (`ui_test.py`, `wallpaper()`).
+- **Glitches with Turnip (Poco F7, Adreno 825, iOS 18.7.2, build d42cf9a)**: the Dynamic Island and more flickered. Turnip ran with UBWC; iDroid runs it with `TU_DEBUG=noubwc` everywhere, and so does Androi now (`ios.rs::turnip_env`). That did not help: a video of build b55c7ae still
+  has boxes behind the label "Tidak Diputar" in Control Center and blocks of about 16x4 pixels missing from the Dynamic Island. It is what
+  metal2vulkan's rows `RasterOrderWrites` and `InputAttachmentReads` describe for Qualcomm's own driver (glyph boxes on an Adreno 750), and they
+  left Turnip out: our patch `Runtime-Turnip-past-the-Adreno-6xx-…` gives it both. The owner reports the glitches gone on the Poco F7 (28 December).

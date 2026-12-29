@@ -185,6 +185,8 @@ jobs:
           (androgpu/reims/scripts/gpu-sources.sh mesa && PATH="$HOME/.local/bin:$PATH" androgpu/reims/scripts/build-gpu.sh driver) \
             || androgpu/reims/scripts/build-gpu.sh shim || echo "driver loader failed: the app uses the phone's driver only"
           ls -la androgpu/reims/build/gpu/driver || true
+          # Without PanVK a Helio G99 is back on the CPU: no APK rather than that one.
+          test -s androgpu/reims/build/gpu/driver/libvulkan_panfrost.so || { echo "::error::PanVK was not built"; exit 1; }
 
   # Looks for the iOS drivers in the cache on a quick Linux runner, so the macOS job (slow to
   # get a runner) only starts when the drivers' sources changed.
@@ -245,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.jobs || '[{"name":"ui","hz":60},{"name":"ui-120","hz":120},{"name":"ui-ipa","hz":60},{"name":"ui-tweaks","hz":60},{"name":"ui-ram","hz":60,"ram":1900,"nopac":1}]') }}
+        include: ${{ fromJSON(inputs.jobs || '[{"name":"ui","hz":60},{"name":"ui-120","hz":120},{"name":"ui-ipa","hz":60},{"name":"ui-tweaks","hz":60},{"name":"ui-ram","hz":60,"ram":1900,"nopac":1,"icons":1}]') }}
     name: ${{ matrix.name }}
     env:
       UI_TEST: ${{ matrix.name }}
@@ -259,6 +261,10 @@ jobs:
       ANDROI_LANGUAGE: ${{ inputs.language || matrix.name == 'ui-120' && 'id ID' || matrix.name == 'ui-tweaks' && 'id ID' || '' }}
       ANDROK_TRACE_FOR: ${{ inputs.trace }}
       ANDROK_NOPAC: ${{ matrix.nopac }}
+      ANDROI_CPU_ICONS: ${{ matrix.icons }}
+      ANDROI_SYSTEM_ENV: ${{ matrix.env }}
+      GPU_HIDE: ${{ matrix.hide }}
+      NO_GPU: ${{ matrix.cpu }}
       ANDROK_DUMP_FOR: ${{ inputs.dump }}
     steps:
       - uses: actions/checkout@v4

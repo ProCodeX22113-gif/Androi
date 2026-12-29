@@ -192,8 +192,18 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
 
     let root = dir.join("root");
     let img = tmp.join("os.dmg");
-    if fw.os.ends_with(".aea") { decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; } else { unpack(f, zip::find(&m, fw.os)?, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; }
+    if fw.os.ends_with(".aea") {
+        decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
+    } else {
+        unpack(f, zip::find(&m, fw.os)?, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
+    }
     udif::unpack_if_udif(&img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
+
+    // If the previous firmware failed to start, remove its prepared root before making room.
+    if dir.join(crate::firmware::SPOILT).exists() {
+        let _ = fs::remove_file(dir.join("prepared"));
+        fs::remove_dir_all(&root)?;
+    }
     replace(&root, |d| {
         let mut r = open_image(&img)?;
         let total = r.files;

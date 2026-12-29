@@ -40,6 +40,8 @@ Canlı Etkinliklerle
 {} pt genişlik
 Android gezinme çubuğu
 Hep görünür, yukarı kaydırma her zaman iOS’e ulaşır
+Ana ekran çubuğunu yükselt
+iOS biraz daha yukarıda biter, Android’in kendi hareketinden uzakta
 Resim içinde resim
 Uygulamadan çıkınca küçük bir iOS penceresi
 Kamera
@@ -257,4 +259,19 @@ Androi, iPhone 18 Pro’ın iOS 27.3 sistemini çalıştırır. Yaklaşık 14.1 
 Önce iOS’u durdur
 Her iOS kendi uygulamalarını ve ayarlarını tutar.
 Uygulama hangi iOS’a gitsin?
-Sileo yalnızca iOS 18’de çalışır
+İlk başlatma birkaç dakika sürer. Androi'yi açık tut.
+Duvar kâğıtları
+cowabun.ga’dan, kullanıcıları yaptı. İnternet gerekir.
+Ara
+Liste yüklenemedi. İnternetinizi kontrol edin.
+Yükleniyor…
+Sonuç yok
+Uygula
+Uygulandı
+İndirme başarısız. İnternetinizi kontrol edin.
+iOS bir sonraki başlatmada gösterecek
+Duvar kâğıdı iOS Kilit Ekranı’nda
+iOS duvar kâğıdını kabul etmedi
+Bu duvar kâğıdı hasarlı
+Bu duvar kâğıdı çok büyük
+Tendies içe aktar

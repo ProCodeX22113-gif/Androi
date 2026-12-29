@@ -11,7 +11,7 @@ import time
 os.environ.setdefault("ANDROI_SCREEN", "804x1748@2 island")  # this round: two pixels a point
 os.environ.setdefault("ANDROI_HZ", "120")  # as a phone that can
 os.environ.setdefault("ANDROK_DUMP_FOR", "SpringBoard.app:120,backboardd:120,PosterBoard.app:120")
-os.environ.setdefault("ANDROK_OSLOG_FOR", "SpringBoard.app/SpringBoard,PosterBoard.app,MercuryPosterExtension,CollectionsPoster,Preferences.app,MobileSafari.app/MobileSafari,Camera.app/Camera,+cameracaptured,mobileassetd,MobileAssetBrain,cryptexd,STExtractionService,Photos.app,AppStore.app,MobileNotes.app")
+os.environ.setdefault("ANDROK_OSLOG_FOR", "SpringBoard.app/SpringBoard,Sileo,PosterBoard.app,MercuryPosterExtension,CollectionsPoster,Preferences.app,MobileSafari.app/MobileSafari,Camera.app/Camera,+cameracaptured,mobileassetd,MobileAssetBrain,cryptexd,STExtractionService,Photos.app,AppStore.app,MobileNotes.app")
 os.environ.setdefault("ANDROK_TRACE_FOR", "")
 import subprocess
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "av"])  # the test cameras
@@ -31,6 +31,19 @@ d["EnhancedBackgroundContrastEnabled"] = True
 plistlib.dump(d, open(less, "wb"), fmt=plistlib.FMT_BINARY)
 
 
+# A wallpaper as the app applies it, once an earlier round has made PosterBoard's database.
+posters = sys.argv[2] + "/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore/61/PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"
+def chosen(when):
+    import sqlite3
+    if not os.path.exists(posters): return print("wallpaper", when, "no database", flush=True)
+    db = sqlite3.connect(posters)
+    print("wallpaper", when, {t: db.execute(f"SELECT * FROM {t} WHERE roleId = 'PRPosterRoleLockScreen'").fetchall() for t in ("posterAttributes", "posterRoleMembership")}, flush=True)
+    db.close()
+if os.path.exists(posters):
+    try: ui.wallpaper()
+    except Exception as e: print("wallpaper:", repr(e), flush=True)
+chosen("before")
+
 host, gpu = ui.gpu_host(1)
 screen, t0, seen = ui.Screen(), time.monotonic(), 0
 lenses = ui.Lenses()
@@ -44,6 +57,28 @@ def watch(until):
             screen.shot(f"screen-{time.monotonic() - t0:04.0f}")
         print(f"{time.monotonic() - t0:.0f} s: {seen} pictures, iOS {'runs' if p.poll() is None else 'ended'}, the GPU's host {'runs' if host and host.poll() is None else 'is not there'}", flush=True)
 
+
+def profile(name, after, secs=20):
+    """What the CPUs do from `after` seconds on: by program, androk's own functions and, for the kernel's, what called them."""
+    import threading
+    def run():
+        time.sleep(after)
+        data = f"/tmp/{name}.data"
+        subprocess.run(["sudo", "perf", "record", "-q", "-a", "-g", "-e", "cpu-clock", "-F", "299", "-o", data, "--", "sleep", str(secs)], stderr=subprocess.STDOUT)
+        with open(f"{ui.OUT}/{name}.txt", "w") as f:
+            for title, args in (("programs", ["--no-children", "-g", "none", "--sort", "comm,dso"]), ("symbols", ["--no-children", "-g", "none", "--sort", "dso,sym"]),
+                                ("callers", ["--children", "-g", "none", "--sort", "sym"]), ("stacks", ["--no-children", "-g", "caller,0.5,callee,function,percent", "--max-stack", "14", "--sort", "sym"])):
+                got = subprocess.run(["sudo", "perf", "report", "-i", data, "--stdio", "--percent-limit", "0.3", *args], capture_output=True, text=True, timeout=600)
+                f.write(f"##### {title}\n" + "\n".join(l[:200] for l in got.stdout.splitlines() if l.strip())[:300000] + "\n" + got.stderr[-500:] + "\n")
+        subprocess.run(["sudo", "rm", "-f", data])
+    threading.Thread(target=run, daemon=True).start()
+
+
+kernel = os.uname().release
+if subprocess.run(["sudo", "perf", "--version"], capture_output=True).returncode:
+    subprocess.run(["sudo", "apt-get", "install", "-y", "-q", f"linux-tools-{kernel}"], stdout=subprocess.DEVNULL)
+profile("perf-boot", 60)
+profile("perf-use", 420, 40)
 
 end = float(sys.argv[4])
 watch(end * 0.5)
@@ -67,6 +102,7 @@ if host and host.poll() is None:
     time.sleep(5)
 if p.poll() is None:
     # lavapipe draws a few pictures a second: iOS goes on drawing, so a step ends by its limit.
+    chosen("while iOS runs")
     screen.tilt()  # the wallpaper follows it, as far as it can
     screen.shot("tilted")
     ui.step(screen, p, "unlock", 207, 892, 207, 300, quiet=10, limit=40)
@@ -90,11 +126,18 @@ if p.poll() is None:
         if name == "calendar": ui.step(screen, p, "calendar-no", 130, 531, quiet=5, limit=20)  # no notifications
     ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     ui.step(screen, p, "maps-no", 206, 742, quiet=5, limit=15)  # a question that Maps may have left
-    ui.step(screen, p, "maps-cancel", 293, 454, quiet=5, limit=15)
+    ui.step(screen, p, "maps-cancel", 275, 497, quiet=5, limit=15)
     ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     ui.step(screen, p, "page2", 350, 450, 60, 450, quiet=8, limit=30)  # the imported app
+    if os.environ.get("ANDROI_TWEAKS") == "1":
+        # Sileo and the imported app are the last two, in either order. Each answers its question, then shows its first page.
+        for name, x, y in (("last", 64, 631), ("second", 350, 530)):
+            ui.step(screen, p, name, x, y, quiet=10, limit=60)
+            ui.step(screen, p, name + "-no", 145, 630, quiet=10, limit=40)
+            ui.step(screen, p, "home", 207, 892, 207, 400, quiet=5, limit=20)
     watch(end)
 ui.stop(p)
+chosen("after")
 # What iOS 27 has for depth in wallpapers: its feature switches, and the models that are on the system image.
 import glob, plistlib, re
 root = sys.argv[2]

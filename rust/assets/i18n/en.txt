@@ -40,6 +40,8 @@ With Live Activities
 {} pt wide
 Android navigation bar
 Keep it shown, so a swipe up always reaches iOS
+Raise the home bar
+iOS ends a little higher, clear of Android's own swipe up
 Picture-in-picture
 A small iOS window when you leave the app
 Camera
@@ -257,4 +259,19 @@ Androi runs the iOS 27.3 system of the iPhone 18 Pro. It is about 14.1 GB, so us
 Stop iOS first
 Each iOS keeps its own apps and settings.
 Which iOS gets the app?
-Sileo works in iOS 18 only
+The first start takes a few minutes. Keep Androi open.
+Wallpapers
+From cowabun.ga, made by its users. Needs internet.
+Search
+The list could not be loaded. Check your internet.
+Loading…
+Nothing found
+Apply
+Applied
+The download failed. Check your internet.
+iOS shows it from its next start
+The wallpaper is on iOS's Lock Screen
+iOS did not take the wallpaper
+This wallpaper is damaged
+This wallpaper is too large
+Import tendies

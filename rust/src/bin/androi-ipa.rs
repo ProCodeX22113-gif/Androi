@@ -10,6 +10,10 @@ fn main() {
     if a[1] == "sileo" {
         return androi::sileo::get(a[2].as_ref(), &androi::sileo::PARTS, fetch).and_then(|()| androi::sileo::set_up(a[3].as_ref(), a[2].as_ref(), a[4].as_ref())).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     }
+    if a[1] == "wallpaper" { // file, root: into iOS 18, and the statements for PosterBoard's database, which the app runs through Android
+        let end = androi::tendies::install(&std::fs::File::open(&a[2]).expect("the wallpaper"), a[3].as_ref());
+        return println!("{}", end.expect("a good wallpaper").1.join("\n"));
+    }
     let f = std::fs::File::open(&a[1]).expect("the IPA");
     match androi::ipa::unpack(&f, a[2].as_ref(), "18.7.2", &mut |_| {}) {
         Ok((id, name)) => println!("{id} {name}"),

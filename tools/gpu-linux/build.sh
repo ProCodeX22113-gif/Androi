@@ -11,6 +11,12 @@ mkdir -p "$O"
     -C link-arg=-Wl,-soname,libreims_vgpu.so)
 cp "$R/target/release/libreims_vgpu_c.so" "$O/libreims_vgpu.so"
 strip --strip-debug "$O/libreims_vgpu.so"
+# metal2vulkan's own test driver: lavapipe without the extensions named in M2V_SHIM_HIDE (here a list), for ui_test.py's GPU_HIDE.
+M=$G/work/src/metal2vulkan
+sed -i "s/&& (also.is_none() || name.and_then(|n| n.to_str().ok()) != also.as_deref())/\&\& !also.iter().flat_map(|a| a.split(',')).any(|a| name.and_then(|n| n.to_str().ok()) == Some(a))/" \
+    "$M/crates/metal2vulkan-devtools/examples/icd_shim/hide.rs"
+(cd "$R" && cargo build --manifest-path "$M/Cargo.toml" --target-dir "$R/target" -p metal2vulkan-devtools --example no_feedback_loop_icd)
+cp "$R/target/debug/examples/libno_feedback_loop_icd.so" "$O/"
 g++ -std=c++20 -O2 -g -Wall -Wextra -Wno-unused-parameter -I tools/gpu-linux -I "$R/crates/reims-vgpu-graphics/include" \
     -I "$R/crates/reims-vgpu-c/include" -I "$R/guest/kext/src" -I "$G/kernel" "$G/gpu/host/gpu-host.cpp" \
     -o "$O/gpu-host" -L "$O" -lreims_vgpu -Wl,-rpath,'$ORIGIN'
