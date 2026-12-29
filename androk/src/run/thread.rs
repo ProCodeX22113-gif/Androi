@@ -257,7 +257,7 @@ pub fn frame() {
     FRAME.with(|f| f.set(true));
     THREADS.lock().unwrap().entry(port()).or_insert((unsafe { libc::gettid() }, None)).1 = Some(FRAME_NICE);
     set_nice(FRAME_NICE);
-    if let Err(e) = fast_core() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); }
+    if let Err(e) = fast_core() { if !fast_cores() { log(&format!("androk: this kernel has no floor for the screen's threads: {e}")); } }
 }
 /// This thread hears from the GPU what is done, and the next frame waits for that: at an ordinary priority iOS 27's many programs
 /// kept it from a CPU for up to 40 ms on the Poco F7. A widget's or a daemon's stays with its program.
@@ -351,6 +351,22 @@ fn slow_cores() {
     }
 }
 /// The cores of the lowest top speed; none when that is one core or all of them.
+/// When the kernel blocks UTIL_CLAMP_MIN (EPERM on Android Linux 6.6), pin frame threads off the slowest cluster.
+fn fast_cores() -> bool {
+    let speed = |cpu: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")).ok()?.trim().parse::<u32>().ok();
+    let fast = not_slowest(&(0..64).map(speed).collect::<Vec<_>>());
+    if fast.is_empty() { return false; }
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        for c in fast { libc::CPU_SET(c, &mut set); }
+        libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) == 0
+    }
+}
+fn not_slowest(speeds: &[Option<u32>]) -> Vec<usize> {
+    let slow = slowest(speeds);
+    if slow.is_empty() { return vec![]; }
+    (0..speeds.len()).filter(|c| speeds[*c].is_some() && !slow.contains(c)).collect()
+}
 fn slowest(speeds: &[Option<u32>]) -> Vec<usize> {
     let Some(low) = speeds.iter().flatten().min() else { return vec![] };
     let slow: Vec<usize> = (0..speeds.len()).filter(|&c| speeds[c].as_ref() == Some(low)).collect();
