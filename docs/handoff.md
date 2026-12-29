@@ -328,6 +328,11 @@ Eight testers' logs: Helio G99, Snapdragon 865, 720G, 695, 7s Gen 2, 6 Gen 3, Di
   whole series at 4f4802b1 since then, with three more patches for those formats. On a
   G99 it was then red instead. The pictures with more colours than sRGB are SwiftUI's own (RenderBox, `ColorMode::pixel_format`,
   formats 550 to 555), which must be blended in the shader; `cache.rs` CODE now makes it take the older iPhones' formats.
+- **Parts of vibrant icons and labels gone (Helio G99, PanVK, iOS 18.7.2, build d0894db)**: Control Center's play button had only
+  dots at its edge, the Weather widget's text was dark, the Apple Account picture stood on a black square. `metal2vulkan` reads the
+  picture through `VK_EXT_shader_tile_image` there. PanVK gives the shader the attachment's format in a sysval, but wrote it only when
+  the input attachment map changed, not for a rendering with another format. `gpu/patches/panvk` writes it for each rendering.
+  Found by reading the driver; whether it was the cause of all three waits for the phone. If not: `DriverBug::TileImageColorRead` for PanVK.
 - **GPU calls cost weak phones 14 to 16 % of a CPU (G99, Snapdragon 695: `io_connect_method` in the health lines)**: each was a
   `sendmsg` and a `recvmsg`. `androk/src/gpu_ring.rs` now uses the host's shared ring (iDroid's `gpu_shm_rpc.h`, version 1), and the
   doorbell waits for no answer. Long calls keep a socket of their own. `gpu/host` and `gpu/patches/reims-vgpu` are iDroid's at
