@@ -15,7 +15,7 @@ Upstream-Status: Pending
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src/panfrost/vulkan/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/panvk_vX_cmd_draw.c
-index 04493db..a38297f 100644
+index 04493dbb86feaab736954634493d368f4c60e730..a38297fba22a2813625ca8c682910291ae8e3943 100644
 --- a/src/panfrost/vulkan/panvk_vX_cmd_draw.c
 +++ b/src/panfrost/vulkan/panvk_vX_cmd_draw.c
 @@ -1041,7 +1041,9 @@ panvk_per_arch(cmd_prepare_draw_sysvals)(struct panvk_cmd_buffer *cmdbuf,

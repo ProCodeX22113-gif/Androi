@@ -185,6 +185,8 @@ jobs:
           (androgpu/reims/scripts/gpu-sources.sh mesa && PATH="$HOME/.local/bin:$PATH" androgpu/reims/scripts/build-gpu.sh driver) \
             || androgpu/reims/scripts/build-gpu.sh shim || echo "driver loader failed: the app uses the phone's driver only"
           ls -la androgpu/reims/build/gpu/driver || true
+          # Without PanVK a Helio G99 is back on the CPU: no APK rather than that one.
+          test -s androgpu/reims/build/gpu/driver/libvulkan_panfrost.so || { echo "::error::PanVK was not built"; exit 1; }
 
   # Looks for the iOS drivers in the cache on a quick Linux runner, so the macOS job (slow to
   # get a runner) only starts when the drivers' sources changed.
