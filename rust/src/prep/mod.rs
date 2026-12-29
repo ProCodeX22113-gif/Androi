@@ -4,6 +4,7 @@
 
 pub mod aea;
 pub mod apfs;
+pub mod udif;
 mod lzbitmap;
 pub mod zip;
 
@@ -192,6 +193,7 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
     let root = dir.join("root");
     let img = tmp.join("os.dmg");
     if fw.os.ends_with(".aea") { decrypt(f, zip::find(&m, fw.os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; } else { unpack(f, zip::find(&m, fw.os)?, &img, &mut |a, b| bar.set(Step::Decrypt, a, b))?; }
+    udif::unpack_if_udif(&img, &mut |a, b| bar.set(Step::Decrypt, a, b))?;
     replace(&root, |d| {
         let mut r = open_image(&img)?;
         let total = r.files;
@@ -209,12 +211,14 @@ fn steps(fw: &Firmware, f: &File, dir: &Path, tmp: &Path, fetch: &dyn Fn(&str) -
     fs::create_dir_all(&cryptexes)?;
     let img = tmp.join("systemos.dmg");
     if fw.system_os.ends_with(".aea") { decrypt(f, zip::find(&m, fw.system_os)?, &keys, fetch, &img, &mut |a, b| bar.set(Step::Cryptex, a, b))?; } else { unpack(f, zip::find(&m, fw.system_os)?, &img, &mut |a, b| bar.set(Step::Cryptex, a, b))?; }
+    udif::unpack_if_udif(&img, &mut |a, b| bar.set(Step::Cryptex, a, b))?;
     bar.set(Step::Apps, 0, 1);
     replace(&cryptexes.join("OS"), |d| open_image(&img)?.extract(d, &skip, &mut |_, _| {}))?;
     bar.set(Step::Apps, 2, 3);
     fs::remove_file(&img)?;
     let img = tmp.join("appos.dmg");
     unpack(f, zip::find(&m, fw.app_os)?, &img, &mut |_, _| {})?;
+    udif::unpack_if_udif(&img, &mut |_, _| {})?;
     replace(&cryptexes.join("App"), |d| open_image(&img)?.extract(d, &skip, &mut |_, _| {}))?;
     fs::remove_file(&img)
 }
