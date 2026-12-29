@@ -17,3 +17,8 @@ androgpu/reims/work/
 androgpu/reims/build/
 tools/gpu-linux/out/
 tools/testtweak/out/
+
+androi-release.jks
+androi-release.b64
+mali-prompt.txt
+mali-response.json
