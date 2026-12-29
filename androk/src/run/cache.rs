@@ -568,7 +568,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
                     get(b, sfoff + starts_off, starts_cnt * 2)?;
                     fn walk_v2(b: &mut [u8], mut loc: u64, delta_mask: u64, delta_shift: u32, value_mask: u64, value_add: u64, rebases: &mut usize) -> Result<(), String> {
                         loop {
-                            if loc.checked_add(8).is_none_or(|e| e > b.len() as u64) { return Err(format!("out of range at {loc:#x}")); }
+                            if loc.checked_add(8).is_none_or(|e| e > b.len() as u64) { return Err(format!("v2 out of range at {loc:#x} (len {:#x})", b.len())); }
                             let raw = le64(b, loc as usize);
                             let delta = (raw & delta_mask) >> delta_shift;
                             let mut v = raw & value_mask;
@@ -583,7 +583,7 @@ fn prepare_file(b: &mut [u8], pac: bool, rebased: bool, libraries: &[u64], limit
                     for page in 0..starts_cnt {
                         let p = (sfoff + starts_off + page * 2) as usize;
                         let entry = u16::from_le_bytes([b[p], b[p + 1]]);
-                        if entry == 0xFFFF { continue; }
+                        if entry & 0x4000 != 0 { continue; } // DYLD_CACHE_SLIDE_PAGE_ATTR_NO_REBASE
                         if entry & 0x8000 != 0 {
                             let mut ei = (entry & 0x3FFF) as u64;
                             loop {
