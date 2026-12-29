@@ -112,7 +112,27 @@ pub fn open_image(path: &Path) -> Result<apfs::Reader> {
     let size = f.metadata()?.len();
     let mut head = [0u8; 64];
     f.read_exact_at(&mut head, 0)?;
-    let (base, len) = if &head[32..36] == b"NXSB" { (0, size) } else { im4p_payload(&head)? };
+    let (base, len) = if &head[32..36] == b"NXSB" {
+        (0, size)
+    } else if let Ok(p) = im4p_payload(&head) {
+        p
+    } else {
+        let mut found = None;
+        let mut blk = [0u8; 36];
+        for off in (0x1000..size.min(4 * 1024 * 1024)).step_by(0x1000) {
+            if f.read_exact_at(&mut blk, off).is_ok() && &blk[32..36] == b"NXSB" {
+                found = Some((off, size - off));
+                break;
+            }
+        }
+        if let Some(p) = found { p } else {
+            let mut koly = [0u8; 4];
+            if size >= 512 && f.read_exact_at(&mut koly, size - 512).is_ok() && &koly == b"koly" {
+                return Err(bad("UDIF DMG (koly) is not supported yet"));
+            }
+            return Err(bad(format!("image not APFS/IM4P: {:02x?}", &head[..16])));
+        }
+    };
     let mut magic = [0u8; 4];
     f.read_exact_at(&mut magic, base)?;
     if &magic == b"bvx2" { return Err(bad("compressed IM4P payloads are not supported yet")); }

@@ -816,6 +816,7 @@ impl Ui {
             Action::Get(n) => {
                 let f = &firmware::ALL[n];
                 if crate::ios::running() || crate::ios::busy() { return self.toast("Stop iOS first"); }
+                if f.prepared() { self.switch(f); return; }
                 if State::load(f) == State::None && self.device.free_gib > 0.0 && (self.device.free_gib as f64) * 1.073741824e9 < f.size as f64 {
                     return self.toast("Needs 50 GB free. Free some space first.");
                 }
@@ -1429,11 +1430,11 @@ impl Ui {
             d.text(Layer::Over, x + 72.0, y + 14.0, 19.0, FontW::Black, rgba(INK, 1.0), &fw.name());
             d.text(Layer::Over, x + 72.0, y + 39.0, 13.0, FontW::Medium, rgba(MUTED, 1.0), &format!("{} · {}", fw.device, firmware::gb(fw.size)));
             d.fit(Layer::Over, x + 18.0, y + 70.0, 13.0, FontW::Medium, rgba(MUTED, 1.0), "Each iOS keeps its own apps and settings.", w - 36.0);
-            let (icon, label) = match State::load(fw) {
+            let (icon, label) = if fw.prepared() { ("play", "Switch") } else { match State::load(fw) {
                 State::Downloading { .. } => ("play", "Resume"),
                 s if s.ready() => ("package", "Prepare iOS"),
                 _ => ("download", "Download"),
-            };
+            } };
             let half = (w - 48.0) / 2.0;
             let (get, by) = (Action::Get(n), y + 98.0);
             let p = self.pressed(get);
